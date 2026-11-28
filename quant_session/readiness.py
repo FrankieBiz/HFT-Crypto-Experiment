@@ -15,7 +15,7 @@ from quant_core.serde import (InputError, _pairs, canonical_json, decimal_value,
                               publish_report, read_json, source_identity)
 from quant_data.alpaca import DATA_URL, FEEDS
 from quant_data.bundle import read_bundle
-from quant_research.config import parse_config
+from quant_research.config import parse_adaptive_overlay, parse_config
 from quant_research.evaluation import digest, freeze_selection, parse_protocol, verify_selection
 
 
@@ -112,8 +112,9 @@ def verify_readiness(*, bundle, config, protocol, selection, holdout, registry, 
         base = parse_config(read_json(config))
         parsed_protocol = parse_protocol(read_json(protocol), dataset)
         artifact, report = read_json(selection), read_json(holdout)
+        overlay = parse_adaptive_overlay(artifact['overlay']) if 'overlay' in artifact else None
         code = source_identity()['source_sha256']
-        verify_selection(artifact, dataset, base, parsed_protocol, code)
+        verify_selection(artifact, dataset, base, parsed_protocol, code, overlay=overlay)
         if dataset.manifest['kind'] != 'historical' or artifact['data_kind'] != 'historical':
             raise InputError('readiness requires historical study provenance')
         if (type(report.get('schema_version')) is not int or report.get('schema_version') != 1
@@ -143,7 +144,7 @@ def verify_readiness(*, bundle, config, protocol, selection, holdout, registry, 
                     _columns(candidate[interval])
             for interval in ('development', 'validation'):
                 _columns(validation['benchmarks']['buy_hold'][interval])
-            if freeze_selection(dataset, base, parsed_protocol, code, validation) != artifact:
+            if freeze_selection(dataset, base, parsed_protocol, code, validation, overlay=overlay) != artifact:
                 raise InputError('selection differs from original validation')
             stored_holdout = _stored_result(connection, report['run_id'], 'holdout', artifact['identities'], artifact['integrity_digest'])
             if canonical_json(stored_holdout) != canonical_json(report):
@@ -171,6 +172,8 @@ def verify_readiness(*, bundle, config, protocol, selection, holdout, registry, 
         result = {'status': 'ready_for_shadow', 'proceed_to_shadow': True, 'outcome': outcome,
                   'selected_lookback': selected.lookback, 'artifact_digest': artifact['integrity_digest'],
                   'planning_config': json.loads(canonical_json(asdict(selected)))}
+        if overlay is not None:
+            result['overlay'] = artifact['overlay']
         if require_alpaca_feed or daily_bundle is not None:
             result['price_feed'] = _price_feed(dataset)
             if daily_bundle is not None:

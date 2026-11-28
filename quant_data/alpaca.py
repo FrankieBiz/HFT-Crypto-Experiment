@@ -260,7 +260,7 @@ def issuer_pay_date(ex):
 
 
 def build_inputs(bars, dividends, calendar, *, symbol='SPY', feed='iex',
-                 start, end, retrieved, check=None):
+                 start, end, retrieved, check=None, pay_date_rules=None):
     """Validate fetched records and render the declared intake files as bytes."""
     symbol = _validate_symbol(symbol)
     feed = _validate_feed(feed)
@@ -285,6 +285,7 @@ def build_inputs(bars, dividends, calendar, *, symbol='SPY', feed='iex',
     first, last = days[0], days[-1]
     distributions = {}
     derived, provided = [], []
+    rules = pay_date_rules or {}
     for item in dividends:
         if not isinstance(item, dict):
             raise InputError('dividend: object required')
@@ -294,10 +295,16 @@ def build_inputs(bars, dividends, calendar, *, symbol='SPY', feed='iex',
         if item.get('foreign') or item.get('currency', 'USD') != 'USD':
             raise InputError(f'{ex}: only USD domestic cash dividends are supported')
         if item.get('payable_date') is None:
-            if symbol != 'SPY' or item.get('special'):
+            if ex in rules and not item.get('special'):
+                pay = rules[ex]
+                if not isinstance(pay, date) or pay < ex:
+                    raise InputError(f'{ex}: invalid caller pay_date_rules entry')
+                derived.append(ex)
+            elif symbol == 'SPY' and not item.get('special'):
+                pay = issuer_pay_date(ex)
+                derived.append(ex)
+            else:
                 raise InputError(f'{ex}: cannot derive a pay date for {symbol} / special dividend')
-            pay = issuer_pay_date(ex)
-            derived.append(ex)
         else:
             pay = iso_date(item.get('payable_date'), 'dividend payable_date')
             provided.append((ex, pay))

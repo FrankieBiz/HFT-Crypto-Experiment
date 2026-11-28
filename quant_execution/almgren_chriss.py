@@ -192,3 +192,32 @@ def parse_plan_config(raw):
         'permanent_impact_gamma': decimal_value(raw['permanent_impact_gamma'], 'permanent_impact_gamma'),
         'risk_aversion': decimal_value(raw['risk_aversion'], 'risk_aversion'),
     }
+
+
+@fixed_decimal
+def slice_shadow_proposal(proposal, *, daily_volume, daily_volatility=Decimal('0.012'),
+                          horizon_seconds=1800, intervals=6, risk_aversion=Decimal('0.0002')):
+    """Derive a child Almgren-Chriss execution schedule for an offline shadow BUY/SELL proposal."""
+    if not isinstance(proposal, dict) or proposal.get('side') not in ('BUY', 'SELL'):
+        raise InputError('proposal dict with side BUY/SELL required')
+    shares = whole(proposal.get('quantity'), 'proposal quantity')
+    ref_price = proposal.get('reference_price')
+    px = ref_price if isinstance(ref_price, Decimal) else decimal_value(str(ref_price), 'reference_price', positive=True)
+    vol_adv = whole(daily_volume, 'daily_volume', minimum=100)
+    # Calibrate temporary impact eta heuristically to avoid division by tiny Adv; planning only.
+    eta = max(Decimal('0.0001'), (px * daily_volatility) / Decimal(max(1000, vol_adv // 50)))
+    gamma = eta / Decimal(5)
+    plan = almgren_chriss_schedule(
+        total_shares=shares,
+        horizon_seconds=horizon_seconds,
+        intervals=min(intervals, max(1, shares)),
+        arrival_price=px,
+        daily_volatility=daily_volatility,
+        adv_shares=vol_adv,
+        temporary_impact_eta=eta,
+        permanent_impact_gamma=gamma,
+        risk_aversion=risk_aversion,
+    )
+    plan['side'] = proposal['side']
+    plan['scope'] = 'offline_shadow_slicing_guidance'
+    return plan

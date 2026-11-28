@@ -46,8 +46,10 @@ def build(destination):
     # Only explicit source packages and app assets are included; no local data or secrets.
     sources = {'__main__.py': ENTRY.encode()}
     for package in PACKAGES:
-        for path in sorted((ROOT / package).glob('*.py')):
-            sources[f'{package}/{path.name}'] = path.read_bytes()
+        pkg_root = ROOT / package
+        for path in sorted(pkg_root.rglob('*.py')):
+            rel = path.relative_to(ROOT).as_posix()
+            sources[rel] = path.read_bytes()
     assets_dir = ROOT / 'quant_app/assets'
     if assets_dir.is_dir():
         for path in sorted(assets_dir.iterdir()):

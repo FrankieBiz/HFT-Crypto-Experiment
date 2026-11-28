@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from quant_core.serde import canonical_json, fixed_decimal
 from quant_research.risk import admit, size_entry
-from quant_research.strategy import trend_signals
+from quant_research.strategy import adaptive_trend_signals, calendar_period_ends, trend_signals
 
 LIMITATIONS = [
     'Non-binding offline rehearsal; no orders, broker connection or execution authority.',
@@ -25,7 +25,7 @@ def decision_digest(report):
 
 
 @fixed_decimal
-def plan_session(dataset, config, schedule, snapshot, source_hashes=None, risk_memory=None):
+def plan_session(dataset, config, schedule, snapshot, source_hashes=None, risk_memory=None, overlay=None):
     quote, portfolio, policy = snapshot['quote'], snapshot['portfolio'], snapshot['policy']
     now = snapshot['now']
     effective_nav = min(portfolio['nav'], portfolio['cash'] + portfolio['shares'] * quote['bid'])
@@ -33,8 +33,10 @@ def plan_session(dataset, config, schedule, snapshot, source_hashes=None, risk_m
                                     'entry_halted': False, 'previous_session': None}
     peak = max(portfolio['peak_nav'], previous_risk['peak_nav'], effective_nav)
     drawdown = (peak - effective_nav) / peak
-    input_digest = hashlib.sha256(canonical_json({
-        'config': asdict(config), 'schedule': schedule, 'snapshot': snapshot}).encode()).hexdigest()
+    digest_inputs = {'config': asdict(config), 'schedule': schedule, 'snapshot': snapshot}
+    if overlay is not None:
+        digest_inputs['overlay'] = asdict(overlay)
+    input_digest = hashlib.sha256(canonical_json(digest_inputs).encode()).hexdigest()
     report = {'schema_version': 1, 'mode': 'offline_shadow', 'account': 'SIM', 'symbol': 'SPY', 'currency': 'USD',
               'snapshot_scope': 'declared', 'quote_scope': quote['data_type'], 'data_kind': dataset.manifest['kind'],
               'strategy_validation': 'unproven', 'execution_session': snapshot['execution_session'],
@@ -43,6 +45,8 @@ def plan_session(dataset, config, schedule, snapshot, source_hashes=None, risk_m
               'effective_nav': effective_nav, 'drawdown': drawdown,
               'source_hashes': {'data': dataset.data_sha256, 'manifest': dataset.manifest_sha256, **(source_hashes or {})},
               'decision_inputs_sha256': input_digest, 'limitations': LIMITATIONS}
+    if overlay is not None:
+        report['overlay'] = asdict(overlay)
     blockers = report['blockers']
     sessions = schedule['sessions']
     execution_index = next((i for i, item in enumerate(sessions)
@@ -70,7 +74,15 @@ def plan_session(dataset, config, schedule, snapshot, source_hashes=None, risk_m
             if not causal or tuple(bar.session for bar in causal) != expected or causal[-1].session != previous['session']:
                 blockers.append('CAUSAL_COVERAGE')
             else:
-                report['signal'] = trend_signals(causal, config.lookback)[-1].value
+                if overlay is not None:
+                    p_ends = calendar_period_ends([b.session for b in causal], overlay.cadence) if overlay.cadence != 'daily' else None
+                    sig = adaptive_trend_signals(
+                        causal, config.lookback, band_bps=overlay.band_bps,
+                        confirm_days=overlay.confirm_days, cadence=overlay.cadence, period_ends=p_ends,
+                    )[-1]
+                else:
+                    sig = trend_signals(causal, config.lookback)[-1]
+                report['signal'] = sig.value
                 if report['signal'] == 'WARMUP':
                     blockers.append('WARMUP')
     for name, instant, maximum in [('QUOTE', quote['as_of'], policy['max_quote_age_seconds']),

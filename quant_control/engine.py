@@ -38,6 +38,9 @@ class EngineState:
     last_broker_sequence: int = 0
     last_sequence: int = 0
     last_time_ms: int = 0
+    outbound_request_ms: tuple[int, ...] = ()
+    efficiency_actions: int = 0
+    efficiency_executions: int = 0
 
     @classmethod
     def initial(cls, config):
@@ -107,7 +110,8 @@ def apply_execution(state, execution):
     result = replace_order(state, order)
     return replace(result, cash=cash, inventory=inventory,
                    executions=(*state.executions, execution),
-                   last_broker_sequence=max(state.last_broker_sequence, execution.broker_sequence))
+                   last_broker_sequence=max(state.last_broker_sequence, execution.broker_sequence),
+                   efficiency_executions=state.efficiency_executions + 1)
 
 
 @fixed_decimal
@@ -157,10 +161,21 @@ def apply_event(state, event, config):
                                 'number': prior.number, 'accepted': prior.decision.accepted, 'reason': prior.decision.reason})
         else:
             decision = evaluate(intent, state.view, config, now)
+            recent_reqs = tuple(t for t in state.outbound_request_ms if t > now - 1000)
+            if decision.accepted and config.outbound_rate_limit_per_sec is not None:
+                order_cap = max(1, config.outbound_rate_limit_per_sec - config.cancel_reserve_count)
+                if len(recent_reqs) >= order_cap:
+                    decision = Decision(False, 'OUTBOUND_RATE_CAP')
+            if decision.accepted and config.max_order_efficiency_ratio is not None and state.efficiency_actions >= 10:
+                projected = Decimal(state.efficiency_actions + 1) / Decimal(max(1, state.efficiency_executions))
+                if projected >= config.max_order_efficiency_ratio:
+                    decision = Decision(False, 'ORDER_EFFICIENCY_BREACH')
             record = RecordedDecision(intent, decision, len(state.decisions) + 1)
             state = replace(state, decisions=(*state.decisions, record))
             if decision.accepted:
                 state = replace_order(state, Order(intent, 0, 'PENDING_ACK', now))
+                state = replace(state, outbound_request_ms=(*recent_reqs, now),
+                                efficiency_actions=state.efficiency_actions + 1)
                 outputs.append({'type': 'submit_simulated', 'intent_id': intent.intent_id,
                                 'number': record.number, 'side': intent.side, 'quantity': intent.quantity,
                                 'limit_price': intent.limit_price})
@@ -204,7 +219,10 @@ def apply_event(state, event, config):
                 state = replace_order(state, replace(order, status='OPEN'))
         elif kind == 'cancel':
             if order.remaining and not order.cancel_sent:
+                recent_reqs = tuple(t for t in state.outbound_request_ms if t > now - 1000)
                 state = replace_order(state, replace(order, cancel_sent=True, cancel_sent_ms=now))
+                state = replace(state, outbound_request_ms=(*recent_reqs, now),
+                                efficiency_actions=state.efficiency_actions + 1)
                 outputs.append({'type': 'cancel_simulated', 'intent_id': order.intent.intent_id})
         else:
             state = replace(state, last_broker_sequence=max(state.last_broker_sequence, data['broker_sequence']))

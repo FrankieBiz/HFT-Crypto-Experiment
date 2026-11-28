@@ -1,29 +1,42 @@
-"""CLI for causal microstructure quote-flow evaluation."""
+"""CLI for causal microstructure quote-flow evaluation and offline Alpaca quote intake."""
 
 import argparse
-from decimal import Decimal
 import os
 from pathlib import Path
 import sys
 
-from quant_core.serde import InputError, canonical_json, decimal_value, publish_report, read_json_document, source_identity, strict_keys, whole
+from quant_core.serde import (InputError, canonical_json, decimal_value,
+                              publish_report, read_json_document, source_identity, strict_keys, whole)
 from .data import load_quote_events
 from .evaluate import evaluate_six_models
 from .features import ONE_SECOND_NS
+from .intake import FEED_MAP, convert_alpaca_quotes
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description='Offline causal order-flow 6-model evaluation.')
+    parser = argparse.ArgumentParser(description='Offline causal order-flow 6-model evaluation & quote intake.')
     commands = parser.add_subparsers(dest='command', required=True)
+
     ev = commands.add_parser('evaluate', help='Run G1/G2 6-candidate evaluation on a quote tape CSV.')
     ev.add_argument('--tape', required=True, type=Path)
     ev.add_argument('--config', required=True, type=Path)
     ev.add_argument('--output', required=True, type=Path)
     ev.add_argument('--open-sealed-test', action='store_true')
+
+    conv = commands.add_parser('convert-alpaca-quotes', help='Convert exported Alpaca quotes JSON/JSONL to quote_tape.csv.')
+    conv.add_argument('--input', required=True, type=Path)
+    conv.add_argument('--output', required=True, type=Path)
+    conv.add_argument('--symbol', default='SPY')
+    conv.add_argument('--feed', choices=sorted(FEED_MAP), default='iex')
+
     args = parser.parse_args(argv)
     try:
         if os.path.lexists(args.output) or not args.output.parent.is_dir():
             raise InputError('output exists or parent missing')
+        if args.command == 'convert-alpaca-quotes':
+            summary = convert_alpaca_quotes(args.input, args.output, symbol=args.symbol, feed=args.feed)
+            print(f"Converted {summary['rows']} quote events ({summary['feed_scope']}): {args.output}")
+            return 0
         events, tape_sha = load_quote_events(args.tape)
         raw, _ = read_json_document(args.config)
         strict_keys(raw, ('schema_version', 'dev_sessions', 'val_sessions', 'test_sessions',

@@ -150,9 +150,34 @@ function addMetric(container, label, value, sub) {
   container.append(div);
 }
 
+function syncArtifactSelectors(artifacts) {
+  if (!artifacts) return;
+  const populate = (selectId, items, defLabel) => {
+    const sel = $(selectId);
+    if (!sel) return;
+    const prev = sel.value;
+    sel.replaceChildren();
+    const defOpt = document.createElement('option');
+    defOpt.value = '';
+    defOpt.textContent = defLabel;
+    sel.append(defOpt);
+    for (const rel of items || []) {
+      const opt = document.createElement('option');
+      opt.value = rel;
+      opt.textContent = rel;
+      sel.append(opt);
+    }
+    if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+  };
+  populate('bundle-select', artifacts.bundles, 'examples/synthetic_spy_daily.csv (synthetic)');
+  populate('universe-select', artifacts.universes, 'examples/multi_asset (synthetic)');
+  populate('tape-select', artifacts.tapes, 'examples/microstructure/quote_tape.csv');
+}
+
 function render(next) {
   state = next;
   const { environment, credentials, study, portfolio, history, health, jobs } = state;
+  syncArtifactSelectors(state.local_artifacts);
   const todo = [!environment.ready, !credentials.present, !study.ready, !portfolio.ready].filter(Boolean).length;
   text('setup-count', todo ? `${todo} left` : 'Ready');
   tag('env-tag', environment.ready, environment.ready ? 'Ready' : 'Action needed');
@@ -269,6 +294,10 @@ function render(next) {
     text('book-settled', money(b.settled_cash));
     text('book-shares', b.shares);
     text('book-peak', money(b.peak_nav));
+    const q = portfolio.settlement_queue || [];
+    text('settlement-note', q.length
+      ? `Pending T+1 settlements: ${q.map(item => `${money(item.amount)} due ${item.settle_date}`).join(', ')}.`
+      : 'Confirm settlement only when simulated sale proceeds have settled.');
     text('halt-description', b.halted
       ? 'Manual global halt active: BUY and SELL proposals are blocked.'
       : portfolio.entry_halted ? 'Drawdown entry halt latched: BUYs blocked, SELLs remain allowed.'
@@ -458,13 +487,29 @@ function renderExecution(res) {
 
 function renderReadiness(res) {
   $('readiness-out').hidden = false;
-  const b = res.broker_capture, p = res.preflight;
+  const b = res.broker_capture, p = res.preflight, rec = res.shadow_reconciliation || {};
+  const netLiqRow = (b.summary_rows || []).find(r => r.tag === 'NetLiquidation');
   const mm = $('readiness-metrics');
   mm.replaceChildren();
   addMetric(mm, 'Capture Status', b.status, `Readiness: ${b.trading_readiness}`);
   addMetric(mm, 'Orders Enabled', b.orders_enabled ? 'TRUE' : 'FALSE', 'Read-only transport enforced');
-  addMetric(mm, 'Account Snapshot NAV', b.snapshot ? money(b.snapshot.account.NetLiquidation) : '—', b.snapshot ? b.snapshot.managed_accounts.join(', ') : '');
+  addMetric(mm, 'Broker NetLiquidation', netLiqRow ? money(netLiqRow.value) : '—', 'PAPER_PRIMARY (aliased in RAM)');
   addMetric(mm, 'Host Preflight', p.status, `${p.checks.filter(c => c.passed).length}/${p.checks.length} checks passed`);
+
+  text('reconcile-sub', rec.source ? `Compared against ${rec.source} · matched=${Boolean(rec.matched)}` : '');
+  $('reconcile-rows').replaceChildren();
+  if (rec.shadow && rec.broker) {
+    const byCode = new Map((rec.discrepancies || []).map(d => [d.code, JSON.stringify(d)]));
+    for (const [label, sVal, bVal, code] of [
+      ['Cash', money(rec.shadow.cash), money(rec.broker.cash), 'CASH_MISMATCH'],
+      ['Settled cash', money(rec.shadow.settled_cash), money(rec.broker.settled_cash), 'SETTLED_CASH_MISMATCH'],
+      ['SPY shares', rec.shadow.shares, rec.broker.shares, 'POSITION_MISMATCH'],
+    ]) {
+      const tr = el('tr');
+      tr.append(el('td', label), el('td', sVal), el('td', bVal), el('td', byCode.get(code) || 'Aligned'));
+      $('reconcile-rows').append(tr);
+    }
+  }
 
   $('allowed-methods').replaceChildren();
   res.allowed_methods.forEach(m => $('allowed-methods').append(el('li', m)));
@@ -553,22 +598,26 @@ for (const [id, name] of [['keys-form', 'save_keys'], ['book-form', 'initialize_
 $('single-research-form').addEventListener('submit', ev => {
   ev.preventDefault();
   const f = new FormData(ev.currentTarget);
-  runWorkbench('single_research', {
+  const params = {
     lookback: Number(f.get('lookback')), band_bps: Number(f.get('band_bps')),
     confirm_days: Number(f.get('confirm_days')), cadence: String(f.get('cadence')),
     cash_yield_annual_bps: String(f.get('cash_yield_annual_bps')),
-  }, renderSingleResearch);
+  };
+  if (f.get('bundle_relpath')) params.bundle_relpath = String(f.get('bundle_relpath'));
+  runWorkbench('single_research', params, renderSingleResearch);
 });
 
 $('portfolio-research-form').addEventListener('submit', ev => {
   ev.preventDefault();
   const f = new FormData(ev.currentTarget);
-  runWorkbench('portfolio_research', {
+  const params = {
     lookback: Number(f.get('lookback')), band_bps: Number(f.get('band_bps')),
     weighting: String(f.get('weighting')), cadence: String(f.get('cadence')),
     rebalance_band_bps: Number(f.get('rebalance_band_bps')),
     cash_yield_annual_bps: String(f.get('cash_yield_annual_bps')),
-  }, renderPortfolioResearch);
+  };
+  if (f.get('universe_relpath')) params.universe_relpath = String(f.get('universe_relpath'));
+  runWorkbench('portfolio_research', params, renderPortfolioResearch);
 });
 
 $('economics-form').addEventListener('submit', ev => {
@@ -580,10 +629,12 @@ $('economics-form').addEventListener('submit', ev => {
 $('micro-form').addEventListener('submit', ev => {
   ev.preventDefault();
   const f = new FormData(ev.currentTarget);
-  runWorkbench('microstructure', {
+  const params = {
     l_entry_ms: Number(f.get('l_entry_ms')), feed_delay_ms: Number(f.get('feed_delay_ms')),
     l2_penalty: String(f.get('l2_penalty')), open_sealed_test: true,
-  }, renderMicrostructure);
+  };
+  if (f.get('tape_relpath')) params.tape_relpath = String(f.get('tape_relpath'));
+  runWorkbench('microstructure', params, renderMicrostructure);
 });
 
 $('run-evidence').addEventListener('click', () => runWorkbench('evidence', {}, renderEvidence));

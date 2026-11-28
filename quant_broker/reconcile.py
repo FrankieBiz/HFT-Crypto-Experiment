@@ -321,3 +321,54 @@ def run_capture_with_transport(transport_client, *, host='127.0.0.1', port=4002,
             pass
         proxy.disconnect()
     return collector.finalize()
+
+
+def reconcile_shadow_against_broker(shadow_book, broker_snapshot, *, symbol='SPY', tolerance=Decimal('0.01')):
+    """Compare declared local SIM book balances/positions against read-only broker snapshot."""
+    if tolerance < 0 or not tolerance.is_finite():
+        raise InputError('tolerance must be nonnegative finite Decimal')
+    if not isinstance(broker_snapshot, dict) or broker_snapshot.get('orders_enabled') is not False:
+        raise InputError('reconciliation requires a read-only broker_snapshot with orders_enabled=False')
+    discrepancies = []
+    if broker_snapshot.get('status') != 'capture_complete':
+        discrepancies.append({'code': 'BROKER_CAPTURE_INCOMPLETE', 'detail': str(broker_snapshot.get('status'))})
+    if broker_snapshot.get('open_orders'):
+        discrepancies.append({'code': 'UNEXPECTED_OPEN_ORDERS', 'count': len(broker_snapshot['open_orders'])})
+
+    summary = {row['tag']: Decimal(str(row['value']))
+               for row in broker_snapshot.get('summary_rows', [])
+               if row.get('tag') in REQUIRED_SUMMARY_TAGS and row.get('tag') != 'AccountType'}
+    shadow_cash = Decimal(str(shadow_book['cash']))
+    shadow_settled = Decimal(str(shadow_book['settled_cash']))
+    shadow_shares = int(shadow_book['shares'])
+
+    broker_cash = summary.get('TotalCashValue')
+    broker_settled = summary.get('SettledCash')
+    if broker_cash is None or (broker_cash - shadow_cash).copy_abs() > tolerance:
+        discrepancies.append({'code': 'CASH_MISMATCH', 'shadow': str(shadow_cash),
+                              'broker': str(broker_cash) if broker_cash is not None else None})
+    if broker_settled is None or (broker_settled - shadow_settled).copy_abs() > tolerance:
+        discrepancies.append({'code': 'SETTLED_CASH_MISMATCH', 'shadow': str(shadow_settled),
+                              'broker': str(broker_settled) if broker_settled is not None else None})
+
+    broker_shares = Decimal(0)
+    for pos in broker_snapshot.get('positions', []):
+        contract = pos.get('contract', {})
+        if contract.get('symbol') == symbol:
+            broker_shares += Decimal(str(pos.get('quantity', '0')))
+    if broker_shares != Decimal(shadow_shares):
+        discrepancies.append({'code': 'POSITION_MISMATCH', 'symbol': symbol,
+                              'shadow': shadow_shares, 'broker': str(broker_shares)})
+
+    return {
+        'schema_version': 1,
+        'mode': 'offline_broker_shadow_reconciliation',
+        'symbol': symbol,
+        'matched': not discrepancies,
+        'trading_readiness': broker_snapshot.get('trading_readiness', 'blocked'),
+        'discrepancies': discrepancies,
+        'shadow': {'cash': str(shadow_cash), 'settled_cash': str(shadow_settled), 'shares': shadow_shares},
+        'broker': {'cash': str(broker_cash) if broker_cash is not None else None,
+                   'settled_cash': str(broker_settled) if broker_settled is not None else None,
+                   'shares': str(broker_shares), 'net_liquidation': str(summary.get('NetLiquidation')) if 'NetLiquidation' in summary else None},
+    }

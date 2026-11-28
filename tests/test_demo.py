@@ -35,6 +35,7 @@ class DemoTests(unittest.TestCase):
             self.assertEqual(summary['microstructure_g1_g2'], 'evaluated')
             self.assertEqual(summary['execution_plan'], 'computed')
             self.assertEqual(summary['broker_capture'], 'read_only_simulated')
+            self.assertEqual(summary['broker_reconciliation'], 'matched')
             for artifact in ('portfolio.json', 'cpcv.json', 'economics.json', 'evidence.json',
-                             'microstructure.json', 'execution.json', 'broker-capture.json'):
+                             'microstructure.json', 'execution.json', 'broker-capture.json', 'reconcile.json'):
                 self.assertTrue((output / artifact).is_file(), artifact)

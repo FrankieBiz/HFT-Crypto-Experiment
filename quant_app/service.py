@@ -4,9 +4,9 @@ from datetime import datetime, timezone
 from decimal import Decimal, Inexact, localcontext
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
-import os
 import shutil
 import sqlite3
 import sys
@@ -18,9 +18,10 @@ from quant_session.inputs import parse_snapshot, read_document
 from quant_session.ledger import DecisionLedger
 from quant_session.live import PORTFOLIO_KEYS
 from quant_session.readiness import verify_readiness
+from quant_session.settlement import next_settlement_session
 from .evidence import StudyEvidence
 from .locking import operator_lock
-from .workbench import TOOLS, run_workbench as execute_workbench
+from .workbench import TOOLS, list_local_artifacts, run_workbench as execute_workbench
 
 TOKEN = re.compile(r'[A-Za-z0-9_-]{1,256}\Z')
 DECISION_ID = re.compile(r'[0-9a-f]{64}\Z')
@@ -167,6 +168,10 @@ class Service:
                                            'before_book TEXT NOT NULL, after_book TEXT NOT NULL, '
                                            'before_hash TEXT NOT NULL, after_hash TEXT NOT NULL, '
                                            'status TEXT NOT NULL CHECK(status IN ("pending","applied")), created_at TEXT NOT NULL)')
+                        connection.execute('CREATE TABLE IF NOT EXISTS unsettled_proceeds ('
+                                           'decision_id TEXT PRIMARY KEY, session TEXT NOT NULL, '
+                                           'settle_date TEXT NOT NULL, amount TEXT NOT NULL, '
+                                           'settled INTEGER NOT NULL CHECK(settled IN (0,1)))')
                         yield connection
         except sqlite3.Error as error:
             raise InputError(f'fill journal storage error: {error}') from error
@@ -206,6 +211,17 @@ class Service:
         with self._journal(readonly=True) as connection:
             return self._intents(connection)
 
+    def _read_settlement_queue(self):
+        if not self.journal_path.exists():
+            return []
+        with self._journal(readonly=True) as connection:
+            exists = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='unsettled_proceeds'").fetchone()
+            if not exists:
+                return []
+            return [dict(r) for r in connection.execute(
+                'SELECT decision_id, session, settle_date, amount FROM unsettled_proceeds WHERE settled=0 ORDER BY settle_date')]
+
     def _recover(self):
         """Only called under operator_lock, on an explicit mutation."""
         for row in self._read_intents():
@@ -243,7 +259,7 @@ class Service:
         except InputError as error:
             history['error'] = str(error)
         portfolio = {'ready': False, 'book': None, 'error': None, 'accounting_pending': False,
-                     'last_mark': None, 'entry_halted': None}
+                     'last_mark': None, 'entry_halted': None, 'settlement_queue': []}
         intents = []
         try:
             if self.portfolio_path.exists():
@@ -252,6 +268,7 @@ class Service:
             else:
                 portfolio['error'] = 'Manual simulated portfolio is missing; initialize starting cash explicitly.'
             intents = self._read_intents()
+            portfolio['settlement_queue'] = self._read_settlement_queue()
             pending = [row for row in intents if row['status'] == 'pending']
             portfolio['accounting_pending'] = bool(pending)
             if pending:
@@ -306,7 +323,8 @@ class Service:
                 pass
         return {'mode': 'offline_shadow', 'generated_at': _now(), 'environment': environment,
                 'credentials': credentials, 'study': study, 'portfolio': portfolio,
-                'history': history, 'health': health, 'workbench_tools': list(TOOLS)}
+                'history': history, 'health': health, 'workbench_tools': list(TOOLS),
+                'local_artifacts': list_local_artifacts(self.root)}
 
     def save_keys(self, payload):
         strict_keys(payload, ('key_id', 'secret_key'), 'keys')
@@ -365,11 +383,25 @@ class Service:
             self._verify_fill_book(report, before)
             quantity = whole(proposal['quantity'], 'proposal quantity')
             after = self._preserve_risk(_fill_book(before, proposal['side'], quantity, price, fees), reports)
+            schedule_sessions = None
+            sched_path = self.shadow / report['execution_session'] / 'schedule.json'
+            if sched_path.is_file():
+                try:
+                    sched_raw = read_document(sched_path)[0]
+                    schedule_sessions = [item['session'] for item in sched_raw.get('sessions', [])]
+                except InputError:
+                    pass
             with self._journal() as connection:
                 connection.execute('INSERT INTO fill_intents VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
                                    (identity, report['execution_session'], proposal['side'], quantity, format(price, 'f'),
                                     format(fees, 'f'), canonical_json(before), canonical_json(after),
                                     _hash(before), _hash(after), 'pending', _now()))
+                if proposal['side'] == 'SELL':
+                    proceeds = Decimal(quantity) * price - fees
+                    settle_on = next_settlement_session(report['execution_session'], sessions=schedule_sessions)
+                    connection.execute('INSERT OR IGNORE INTO unsettled_proceeds VALUES (?,?,?,?,?)',
+                                       (identity, report['execution_session'], settle_on.isoformat(),
+                                        format(proceeds, 'f'), 0))
             self._write_book(after)
             with self._journal() as connection:
                 connection.execute('UPDATE fill_intents SET status="applied" WHERE decision_id=?', (identity,))
@@ -401,6 +433,9 @@ class Service:
             book = self._preserve_risk(self._read_book(), reports)
             book['settled_cash'] = book['cash']
             self._write_book(book)
+            if self.journal_path.exists():
+                with self._journal() as connection:
+                    connection.execute('UPDATE unsettled_proceeds SET settled=1 WHERE settled=0')
         return {'ok': True, 'book': book}
 
     def run_workbench(self, payload):

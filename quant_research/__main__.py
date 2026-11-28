@@ -11,12 +11,13 @@ from quant_core.serde import (InputError, canonical_json, iso_date,
                               publish_report, read_json_document, source_identity)
 from . import __version__
 from .backtest import run_research
-from .config import parse_config
+from .config import parse_adaptive_overlay, parse_config
 from .data import load_dataset
 from .evaluation import parse_protocol, evaluate_registered, freeze_selection, release_holdout
 from .experiments import ExperimentRegistry
 from .portfolio import parse_portfolio_config, run_multi_asset_research
 from .robustness import cpcv_evaluate, walk_forward_diagnostics
+from .strategy import calendar_period_ends
 
 ASSUMPTIONS = [
     'Exploratory offline simulation; no strategy profitability or readiness is established.',
@@ -56,6 +57,7 @@ def main(argv=None):
     replay.add_argument('--manifest', type=Path)
     replay.add_argument('--bundle', type=Path)
     replay.add_argument('--config', required=True, type=Path)
+    replay.add_argument('--overlay', type=Path)
     replay.add_argument('--evaluation-start', help='YYYY-MM-DD; default first session after lookback warmup')
     replay.add_argument('--output', required=True, type=Path)
 
@@ -65,6 +67,7 @@ def main(argv=None):
             operation.add_argument('--' + field, type=Path)
         for field in ('config', 'protocol', 'registry', 'selection', 'output'):
             operation.add_argument('--' + field, required=True, type=Path)
+        operation.add_argument('--overlay', type=Path)
         operation.add_argument('--run-id', required=True)
 
     recovery = subparsers.add_parser('recover', help='Export a stored completed result without recomputation.')
@@ -143,17 +146,26 @@ def main(argv=None):
         dataset = _load_research_dataset(args)
         raw_config, config_bytes = read_json_document(args.config)
         config = parse_config(raw_config)
+        overlay = parse_adaptive_overlay(read_json_document(args.overlay)[0]) if getattr(args, 'overlay', None) is not None else None
         if len(dataset.bars) <= config.lookback:
             raise InputError('dataset has no evaluation sessions after warmup')
         if args.command == 'replay':
             start = iso_date(args.evaluation_start, 'evaluation start') if args.evaluation_start else dataset.bars[config.lookback].session
-            report = run_research(dataset, config, start)
+            extra = {}
+            if overlay is not None:
+                p_ends = calendar_period_ends([b.session for b in dataset.bars], overlay.cadence) if overlay.cadence != 'daily' else None
+                extra = {'band_bps': overlay.band_bps, 'confirm_days': overlay.confirm_days,
+                         'cadence': overlay.cadence, 'period_ends': p_ends,
+                         'cash_yield_annual_bps': overlay.cash_yield_annual_bps}
+            report = run_research(dataset, config, start, **extra)
             report.update({
                 'schema_version': 1, 'code': source_identity(version=__version__), 'config': asdict(config),
                 'config_sha256': hashlib.sha256(config_bytes).hexdigest(),
                 'data_sha256': dataset.data_sha256, 'manifest_sha256': dataset.manifest_sha256,
                 'provenance': dataset.manifest, 'assumptions': ASSUMPTIONS,
             })
+            if overlay is not None:
+                report['overlay'] = asdict(overlay)
         elif args.command in ('robustness', 'cpcv'):
             protocol = parse_protocol(read_json_document(args.protocol)[0], dataset)
             code = source_identity(version=__version__)['source_sha256']
@@ -173,13 +185,13 @@ def main(argv=None):
             code = source_identity(version=__version__)['source_sha256']
             with ExperimentRegistry(args.registry) as registry:
                 if args.command == 'evaluate':
-                    report = evaluate_registered(dataset, config, protocol, code, registry=registry, run_id=args.run_id)
-                    artifact = freeze_selection(dataset, config, protocol, code, report)
+                    report = evaluate_registered(dataset, config, protocol, code, registry=registry, run_id=args.run_id, overlay=overlay)
+                    artifact = freeze_selection(dataset, config, protocol, code, report, overlay=overlay)
                     registry.register_freeze(args.run_id, artifact)
                     publish_report(args.selection, canonical_json(artifact))
                 else:
                     artifact = read_json_document(args.selection)[0]
-                    report = release_holdout(artifact, dataset, config, protocol, code, registry=registry, run_id=args.run_id)
+                    report = release_holdout(artifact, dataset, config, protocol, code, registry=registry, run_id=args.run_id, overlay=overlay)
         publish_report(args.output, canonical_json(report))
     except InputError as error:
         print(f'input error: {error}', file=sys.stderr)

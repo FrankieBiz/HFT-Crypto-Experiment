@@ -12,17 +12,17 @@ import tempfile
 
 from quant_broker import __main__ as broker_cli
 from quant_broker.capture import ALLOWED_CLIENT_METHODS, FORBIDDEN_CLIENT_METHODS
-from quant_broker.reconcile import run_capture_with_transport
+from quant_broker.reconcile import reconcile_shadow_against_broker, run_capture_with_transport
 from quant_control.domain import parse_event, validate_config as validate_control_config
 from quant_control.runtime import replay as replay_control
 from quant_core.serde import (InputError, canonical_json, decimal_value, read_json,
                               source_identity, strict_keys, whole)
-from quant_data.bundle import prepare_universe_bundle, read_universe_bundle
+from quant_data.bundle import prepare_universe_bundle, read_bundle, read_universe_bundle
 from quant_economics.inputs import parse_config as parse_economics_config
 from quant_economics.model import assess as assess_economics
 from quant_evidence.assessment import assess as assess_evidence
 from quant_evidence.inputs import parse_input as parse_evidence_input
-from quant_execution.almgren_chriss import almgren_chriss_schedule
+from quant_execution.almgren_chriss import almgren_chriss_schedule, slice_shadow_proposal
 from quant_local.preflight import assess as assess_preflight, collect as collect_preflight
 from quant_microstructure.data import load_quote_events
 from quant_microstructure.evaluate import evaluate_six_models
@@ -37,6 +37,40 @@ from quant_research.strategy import calendar_period_ends
 
 TOOLS = ('single_research', 'portfolio_research', 'economics', 'microstructure',
          'evidence', 'execution', 'readiness')
+
+
+def list_local_artifacts(root):
+    """Discover safe read-only bundles & quote tapes under examples/ and .research-output/."""
+    root = Path(root).resolve()
+    bundles, universes, tapes = [], [], []
+    for base_name in ('examples', '.research-output'):
+        base = root / base_name
+        if not base.is_dir():
+            continue
+        for item in sorted(base.rglob('*')):
+            if item.is_symlink() or not item.is_file():
+                continue
+            rel = item.relative_to(root).as_posix()
+            if item.suffix == '.qdata':
+                bundles.append(rel)
+            elif item.suffix == '.mqdata':
+                universes.append(rel)
+            elif item.name == 'quote_tape.csv' or (base_name == '.research-output' and item.suffix == '.csv'):
+                tapes.append(rel)
+    return {'bundles': bundles[:50], 'universes': universes[:50], 'tapes': tapes[:50]}
+
+
+def _safe_artifact_path(root, relpath, *, suffix):
+    if not isinstance(relpath, str) or not relpath or relpath.startswith('/'):
+        raise InputError('invalid local artifact relative path')
+    root_resolved = Path(root).resolve()
+    target = (root_resolved / relpath).resolve()
+    if target.is_symlink() or not target.is_file() or target.suffix != suffix:
+        raise InputError(f'missing or invalid artifact file ({suffix})')
+    allowed_roots = (root_resolved / '.research-output', root_resolved / 'examples')
+    if not any(target.is_relative_to(allowed) for allowed in allowed_roots):
+        raise InputError('artifact path outside allowed workspace directories')
+    return target
 
 
 def _allowed_keys(params, allowed, name):
@@ -63,7 +97,8 @@ def _choice_param(params, key, allowed, default):
 
 
 def _run_single_research(root, params):
-    _allowed_keys(params, ('lookback', 'band_bps', 'confirm_days', 'cadence', 'cash_yield_annual_bps'),
+    _allowed_keys(params, ('lookback', 'band_bps', 'confirm_days', 'cadence',
+                           'cash_yield_annual_bps', 'bundle_relpath'),
                   'single_research params')
     cfg = parse_research_config(read_json(root / 'examples/research_config.json'))
     lookback = whole(params.get('lookback', cfg.lookback), 'lookback', minimum=2, maximum=250)
@@ -74,8 +109,16 @@ def _run_single_research(root, params):
     if cash_yield > Decimal('1500'):
         raise InputError('cash_yield_annual_bps exceeds 1500 bps cap')
 
-    dataset = load_dataset(root / 'examples/synthetic_spy_daily.csv',
-                           root / 'examples/synthetic_spy_manifest.json')
+    rel = params.get('bundle_relpath')
+    if rel:
+        dataset = read_bundle(_safe_artifact_path(root, rel, suffix='.qdata'))
+        proto_path = root / 'studies/spy-trend-v2/protocol.json'
+        protocol_raw = read_json(proto_path) if proto_path.is_file() else read_json(root / 'examples/synthetic_protocol.json')
+    else:
+        dataset = load_dataset(root / 'examples/synthetic_spy_daily.csv',
+                               root / 'examples/synthetic_spy_manifest.json')
+        protocol_raw = read_json(root / 'examples/synthetic_protocol.json')
+
     if len(dataset.bars) <= lookback:
         raise InputError('dataset shorter than requested lookback')
     cfg = replace(cfg, lookback=lookback)
@@ -85,7 +128,6 @@ def _run_single_research(root, params):
     research = run_research(dataset, cfg, eval_start, band_bps=band_bps, confirm_days=confirm_days,
                             cadence=cadence, period_ends=period_ends, cash_yield_annual_bps=cash_yield)
 
-    protocol_raw = read_json(root / 'examples/synthetic_protocol.json')
     protocol = parse_protocol(protocol_raw, dataset)
     code = source_identity()['source_sha256']
     walk_forward = walk_forward_diagnostics(
@@ -95,6 +137,7 @@ def _run_single_research(root, params):
     cpcv = cpcv_evaluate(dataset, cfg, protocol, code, n_groups=5, k_test=2, purge_sessions=2)
     return {
         'tool': 'single_research',
+        'source': rel or 'examples/synthetic_spy_daily.csv',
         'params': {'lookback': lookback, 'band_bps': band_bps, 'confirm_days': confirm_days,
                    'cadence': cadence, 'cash_yield_annual_bps': cash_yield},
         'research': research,
@@ -105,7 +148,8 @@ def _run_single_research(root, params):
 
 def _run_portfolio_research(root, params):
     _allowed_keys(params, ('lookback', 'band_bps', 'confirm_days', 'cadence',
-                           'weighting', 'rebalance_band_bps', 'cash_yield_annual_bps'),
+                           'weighting', 'rebalance_band_bps', 'cash_yield_annual_bps',
+                           'universe_relpath'),
                   'portfolio_research params')
     raw = read_json(root / 'examples/multi_asset/portfolio_config.json')
     raw['lookback'] = whole(params.get('lookback', raw['lookback']), 'lookback', minimum=2, maximum=80)
@@ -122,19 +166,24 @@ def _run_portfolio_research(root, params):
     raw['cash_yield_annual_bps'] = format(cash_yield, 'f')
 
     pconfig = parse_portfolio_config(raw)
-    multi_dir = root / 'examples/multi_asset'
-    symbol_dirs = [multi_dir / sym for sym in (*pconfig.symbols, *(
-        (pconfig.defensive_symbol,) if pconfig.defensive_symbol else ()))]
-    with tempfile.TemporaryDirectory() as folder:
-        bundle_path = Path(folder) / 'universe.mqdata'
-        prepare_universe_bundle(symbol_dirs, bundle_path)
-        universe = read_universe_bundle(bundle_path)
+    rel = params.get('universe_relpath')
+    if rel:
+        universe = read_universe_bundle(_safe_artifact_path(root, rel, suffix='.mqdata'))
+    else:
+        multi_dir = root / 'examples/multi_asset'
+        symbol_dirs = [multi_dir / sym for sym in (*pconfig.symbols, *(
+            (pconfig.defensive_symbol,) if pconfig.defensive_symbol else ()))]
+        with tempfile.TemporaryDirectory() as folder:
+            bundle_path = Path(folder) / 'universe.mqdata'
+            prepare_universe_bundle(symbol_dirs, bundle_path)
+            universe = read_universe_bundle(bundle_path)
     warmup = max(pconfig.lookback, pconfig.vol_lookback)
     sessions = universe['sessions']
     if len(sessions) <= warmup:
         raise InputError('universe fixture has insufficient sessions for lookback')
     report = run_multi_asset_research(universe, pconfig, sessions[warmup])
-    return {'tool': 'portfolio_research', 'config': asdict(pconfig), 'report': report}
+    return {'tool': 'portfolio_research', 'source': rel or 'examples/multi_asset',
+            'config': asdict(pconfig), 'report': report}
 
 
 def _run_economics(root, params):
@@ -150,7 +199,7 @@ def _run_economics(root, params):
 
 
 def _run_microstructure(root, params):
-    _allowed_keys(params, ('l_entry_ms', 'feed_delay_ms', 'l2_penalty', 'open_sealed_test'),
+    _allowed_keys(params, ('l_entry_ms', 'feed_delay_ms', 'l2_penalty', 'open_sealed_test', 'tape_relpath'),
                   'microstructure params')
     raw = read_json(root / 'examples/microstructure/config.json')
     l_entry_ms = whole(params.get('l_entry_ms', raw['l_entry_ms']), 'l_entry_ms', minimum=0, maximum=5000)
@@ -158,7 +207,9 @@ def _run_microstructure(root, params):
     l2_penalty = float(decimal_value(str(params.get('l2_penalty', raw['l2_penalty'])), 'l2_penalty', positive=True))
     open_sealed = _bool_param(params, 'open_sealed_test', True)
 
-    events, _ = load_quote_events(root / 'examples/microstructure/quote_tape.csv')
+    rel = params.get('tape_relpath')
+    tape_path = _safe_artifact_path(root, rel, suffix='.csv') if rel else (root / 'examples/microstructure/quote_tape.csv')
+    events, _ = load_quote_events(tape_path)
     policy_params = {
         'quantity': whole(raw['quantity'], 'quantity'),
         'initial_settled_cash': decimal_value(raw['initial_settled_cash'], 'initial_settled_cash', positive=True),
@@ -183,6 +234,7 @@ def _run_microstructure(root, params):
     )
     return {
         'tool': 'microstructure',
+        'source': rel or 'examples/microstructure/quote_tape.csv',
         'params': {'l_entry_ms': l_entry_ms, 'feed_delay_ms': feed_delay_ms,
                    'l2_penalty': l2_penalty, 'open_sealed_test': open_sealed},
         'report': report,
@@ -253,10 +305,19 @@ def _run_readiness(root, params):
         driver=broker_cli._simulated_callbacks,
     )
     capture['transport_scope'] = 'offline_simulated_client'
+    shadow_path = root / '.research-output/shadow/portfolio.json'
+    if shadow_path.is_file():
+        shadow_book = read_json(shadow_path)
+        shadow_source = 'declared_shadow_book'
+    else:
+        shadow_book = {'cash': '50000', 'settled_cash': '50000', 'shares': 0}
+        shadow_source = 'reference_50k_flat'
+    reconcile = reconcile_shadow_against_broker(shadow_book, capture)
     preflight = assess_preflight(collect_preflight(skip_cuda=True))
     return {
         'tool': 'readiness',
         'broker_capture': capture,
+        'shadow_reconciliation': {'source': shadow_source, **reconcile},
         'client_calls': [list(call) for call in client.calls],
         'allowed_methods': sorted(ALLOWED_CLIENT_METHODS),
         'forbidden_methods': sorted(FORBIDDEN_CLIENT_METHODS),

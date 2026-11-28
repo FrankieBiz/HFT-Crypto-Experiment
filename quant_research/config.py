@@ -33,6 +33,28 @@ class Config:
     costs: CostConfig
 
 
+@dataclass(frozen=True)
+class AdaptiveOverlay:
+    band_bps: int = 0
+    confirm_days: int = 1
+    cadence: str = 'daily'
+    cash_yield_annual_bps: Decimal = Decimal(0)
+
+
+def parse_adaptive_overlay(raw):
+    strict_keys(raw, AdaptiveOverlay.__dataclass_fields__, 'adaptive overlay')
+    band = whole(raw['band_bps'], 'band_bps', minimum=0, maximum=5000)
+    confirm = whole(raw['confirm_days'], 'confirm_days', minimum=1, maximum=60)
+    cadence = raw['cadence']
+    if cadence not in ('daily', 'weekly_end', 'monthly_end'):
+        raise InputError('cadence must be daily, weekly_end, or monthly_end')
+    cash_yield = decimal_value(raw['cash_yield_annual_bps'], 'cash_yield_annual_bps')
+    if cash_yield > Decimal('2500'):
+        raise InputError('cash_yield_annual_bps must not exceed 2500 bps')
+    return AdaptiveOverlay(band_bps=band, confirm_days=confirm, cadence=cadence,
+                           cash_yield_annual_bps=cash_yield)
+
+
 @fixed_decimal
 def parse_config(raw):
     strict_keys(raw, Config.__dataclass_fields__, 'configuration')

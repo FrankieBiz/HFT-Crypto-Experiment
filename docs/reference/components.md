@@ -34,7 +34,12 @@ records the end-to-end result.
 
 The portable archive (`dist/quant-system.pyz`) exposes all twelve top-level commands outside the checkout:
 `research`, `control`, `local`, `data`, `view`, `session`, `economics`, `evidence`, `microstructure`,
-`execution`, `broker`, and `app`.
+`execution`, `broker`, and `app`. Including:
+
+- `broker capture-paper` (opt-in subprocess-isolated read-only Paper Gateway snapshot with `ReadOnlyTransportProxy`, no order submission methods) and `broker reconcile` (declared shadow book vs. broker snapshot check).
+- `session plan --overlay PATH --execution-plan PATH` (adaptive trend hysteresis/confirmation overlay + Almgren–Chriss child slice plan) and `session plan-portfolio` (multi-asset `.mqdata` shadow ledger).
+- `microstructure convert-alpaca-quotes` (offline Alpaca quote JSON/JSONL -> strict `quote_tape.csv`).
+- Optional IBKR rate-limit and order-efficiency enforcement directly inside `quant_control` (`outbound_rate_limit_per_sec`, `cancel_reserve_count`, `max_order_efficiency_ratio`).
 
 To start the interactive local operator desk & offline workbench:
 

@@ -77,6 +77,10 @@ def demo(folder):
     run('execution', 'plan', '--config', ROOT / 'examples/execution/synthetic_plan.json',
         '--output', folder / 'execution.json')
     run('broker', 'capture-sim', '--output', folder / 'broker-capture.json')
+    (folder / 'reconcile-book.json').write_text(
+        json.dumps({'cash': '50000', 'settled_cash': '50000', 'shares': 0}, indent=2) + '\n')
+    run('broker', 'reconcile', '--portfolio', folder / 'reconcile-book.json',
+        '--snapshot', folder / 'broker-capture.json', '--output', folder / 'reconcile.json')
 
     for number in range(1, 15):
         scenario = f'A{number:02}'
@@ -107,6 +111,7 @@ def demo(folder):
         'economics_g0': 'assessed', 'evidence_g3': 'assessed',
         'microstructure_g1_g2': 'evaluated', 'execution_plan': 'computed',
         'broker_capture': 'read_only_simulated',
+        'broker_reconciliation': 'matched',
         'broker_connection': 'read_only_capture_rehearsal_only',
         'artifacts': str(folder),
     }

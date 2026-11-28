@@ -106,15 +106,18 @@ class DecisionLedger:
                             hashlib.sha256(content).hexdigest()))
         return content
 
-    def plan(self, dataset, config, schedule, snapshot, source_hashes=None):
+    def plan(self, dataset, config, schedule, snapshot, source_hashes=None, *, overlay=None):
         """Freeze proposal and observed peak/halt under one write transaction."""
         key = snapshot['execution_session'].isoformat()
-        input_id = hashlib.sha256(canonical_json({
+        payload = {
             'config': asdict(config), 'schedule': schedule, 'snapshot': snapshot,
             'data': dataset.data_sha256, 'manifest': dataset.manifest_sha256,
             'bars': [asdict(bar) for bar in dataset.bars], 'provenance': dataset.manifest,
             'sources': source_hashes or {},
-        }).encode()).hexdigest()
+        }
+        if overlay is not None:
+            payload['overlay'] = asdict(overlay)
+        input_id = hashlib.sha256(canonical_json(payload).encode()).hexdigest()
         with self._transaction() as connection:
             rows = self._rows(connection)
             memory = self._memory(rows)
@@ -125,7 +128,7 @@ class DecisionLedger:
                     return content
             if rows and key <= rows[-1][0]:
                 raise InputError('new decisions must be chronological')
-            report = plan_session(dataset, config, schedule, snapshot, source_hashes, memory)
+            report = plan_session(dataset, config, schedule, snapshot, source_hashes, memory, overlay=overlay)
             return self._insert(connection, report, input_id)
 
     def record(self, report, input_id):

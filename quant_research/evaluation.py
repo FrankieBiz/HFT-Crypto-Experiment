@@ -7,7 +7,9 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from .backtest import simulate
+from .config import AdaptiveOverlay
 from .serde import InputError, canonical_json, fixed_decimal, iso_date, strict_keys, whole
+from .strategy import calendar_period_ends
 
 METRIC = 'validation_return_under_2x_cost'
 RESET = ('Each interval resets initial cash and starts flat; earlier sessions only warm '
@@ -83,47 +85,64 @@ def _validated_protocol(protocol, dataset):
     return parse_protocol(raw, dataset)
 
 
-def identities(dataset, config, protocol, code_identity):
+def identities(dataset, config, protocol, code_identity, *, overlay=None):
     if not isinstance(code_identity, str) or not code_identity.strip():
         raise InputError('code identity: nonempty string required')
-    return {'protocol_digest': digest(asdict(protocol)), 'config_digest': digest(asdict(config)),
-            'code_identity': code_identity, 'dataset_digest': dataset.data_sha256,
-            'manifest_digest': dataset.manifest_sha256,
-            # Bind the actual in-memory inputs too, so changed objects cannot reuse file digests.
-            'bars_digest': digest([asdict(bar) for bar in dataset.bars]),
-            'manifest_content_digest': digest(dataset.manifest)}
+    result = {'protocol_digest': digest(asdict(protocol)), 'config_digest': digest(asdict(config)),
+              'code_identity': code_identity, 'dataset_digest': dataset.data_sha256,
+              'manifest_digest': dataset.manifest_sha256,
+              # Bind the actual in-memory inputs too, so changed objects cannot reuse file digests.
+              'bars_digest': digest([asdict(bar) for bar in dataset.bars]),
+              'manifest_content_digest': digest(dataset.manifest)}
+    if overlay is not None:
+        result['overlay_digest'] = digest(asdict(overlay))
+    return result
 
 
-def _interval(dataset, config, protocol, name, lookback, strategy='trend'):
+def _interval(dataset, config, protocol, name, lookback, strategy='trend', overlay=None):
     end = getattr(protocol, name + '_end')
     bars = tuple(bar for bar in dataset.bars if bar.session <= end)
     candidate = replace(config, lookback=lookback)
+    extra = {}
+    if overlay is not None and strategy == 'trend':
+        sessions = [b.session for b in bars]
+        extra = {
+            'band_bps': overlay.band_bps,
+            'confirm_days': overlay.confirm_days,
+            'cadence': overlay.cadence,
+            'period_ends': calendar_period_ends(sessions, overlay.cadence) if overlay.cadence != 'daily' else None,
+            'cash_yield_annual_bps': overlay.cash_yield_annual_bps,
+        }
+    elif overlay is not None:
+        extra = {'cash_yield_annual_bps': overlay.cash_yield_annual_bps}
     return [{'cost_multiplier': multiplier,
-             'result': simulate(bars, candidate, getattr(protocol, name + '_start'), strategy, multiplier)}
+             'result': simulate(bars, candidate, getattr(protocol, name + '_start'), strategy, multiplier, **extra)}
             for multiplier in (1, 2, 5)]
 
 
 @fixed_decimal
-def evaluate_protocol(dataset, config, protocol, code_identity):
+def evaluate_protocol(dataset, config, protocol, code_identity, *, overlay=None):
     protocol = _validated_protocol(protocol, dataset)
     report = {'schema_version': 1, 'mode': 'offline_chronological_validation',
               'strategy_validation': 'unproven', 'data_kind': dataset.manifest['kind'],
-              'identities': identities(dataset, config, protocol, code_identity),
+              'identities': identities(dataset, config, protocol, code_identity, overlay=overlay),
               'protocol_id': protocol.protocol_id,
               'intervals': {name: {'start': getattr(protocol, name + '_start'),
-                                  'end': getattr(protocol, name + '_end')}
+                                   'end': getattr(protocol, name + '_end')}
                             for name in ('development', 'validation')},
               'trial_count': len(protocol.candidate_lookbacks), 'selection_metric': METRIC,
               'selection_rationale': 'Maximum validation total_return at 2x costs; ties choose smaller lookback.',
               'interval_reset': RESET, 'evaluation_caveat': CAVEAT,
               'candidates': [],
               'benchmarks': {'cash': {'total_return': Decimal(0), 'cash_interest': 'excluded'},
-                             'buy_hold': {name:_interval(dataset,config,protocol,name,max(protocol.candidate_lookbacks),'buy_hold')
-                                          for name in ('development','validation')}}}
+                             'buy_hold': {name: _interval(dataset, config, protocol, name, max(protocol.candidate_lookbacks), 'buy_hold', overlay)
+                                          for name in ('development', 'validation')}}}
+    if overlay is not None:
+        report['overlay'] = asdict(overlay)
     for lookback in protocol.candidate_lookbacks:
         report['candidates'].append({'lookback': lookback,
-                                    'development': _interval(dataset, config, protocol, 'development', lookback),
-                                    'validation': _interval(dataset, config, protocol, 'validation', lookback)})
+                                    'development': _interval(dataset, config, protocol, 'development', lookback, 'trend', overlay),
+                                    'validation': _interval(dataset, config, protocol, 'validation', lookback, 'trend', overlay)})
     report['selected_lookback'] = _selected(report['candidates'])
     return report
 
@@ -143,9 +162,9 @@ def _selected(candidates):
     return max(candidates, key=score)['lookback']
 
 
-def freeze_selection(dataset, config, protocol, code_identity, report):
+def freeze_selection(dataset, config, protocol, code_identity, report, *, overlay=None):
     protocol = _validated_protocol(protocol, dataset)
-    current = identities(dataset, config, protocol, code_identity)
+    current = identities(dataset, config, protocol, code_identity, overlay=overlay)
     if not isinstance(report, dict):
         raise InputError('validation report: object required')
     if (type(report.get('trial_count')) is not int
@@ -167,16 +186,19 @@ def freeze_selection(dataset, config, protocol, code_identity, report):
                 'data_kind': dataset.manifest['kind'],
                 'selected_lookback': report['selected_lookback'],
                 'trial_count': report['trial_count'], 'validation_report_digest': digest(report)}
+    if overlay is not None:
+        artifact['overlay'] = asdict(overlay)
     # Normalize dates/tuples for JSON round-trip comparisons.
     artifact = json.loads(canonical_json(artifact))
     artifact['integrity_digest'] = digest(artifact)
     return artifact
 
 
-def verify_selection(artifact, dataset, config, protocol, code_identity):
-    strict_keys(artifact, ('schema_version', 'mode', 'protocol', 'identities', 'data_kind',
-                           'selected_lookback', 'trial_count', 'validation_report_digest', 'integrity_digest'),
-                'frozen selection')
+def verify_selection(artifact, dataset, config, protocol, code_identity, *, overlay=None):
+    allowed_req = {'schema_version', 'mode', 'protocol', 'identities', 'data_kind',
+                   'selected_lookback', 'trial_count', 'validation_report_digest', 'integrity_digest'}
+    if not isinstance(artifact, dict) or not allowed_req.issubset(artifact) or not set(artifact).issubset(allowed_req | {'overlay'}):
+        raise InputError('frozen selection: missing or unknown fields')
     if type(artifact['schema_version']) is not int or artifact['schema_version'] != 1:
         raise InputError('unsupported frozen selection schema')
     if artifact['mode'] != 'frozen_chronological_selection':
@@ -186,7 +208,7 @@ def verify_selection(artifact, dataset, config, protocol, code_identity):
         raise InputError('frozen selection integrity mismatch')
     protocol = _validated_protocol(protocol, dataset)
     if (canonical_json(artifact['protocol']) != canonical_json(asdict(protocol))
-            or artifact['identities'] != identities(dataset, config, protocol, code_identity)
+            or artifact['identities'] != identities(dataset, config, protocol, code_identity, overlay=overlay)
             or artifact['data_kind'] != dataset.manifest['kind']):
         raise InputError('frozen selection input identities changed')
     selected = artifact['selected_lookback']
@@ -209,11 +231,11 @@ def _record_failure(registry, run_id, error):
         error.add_note(f'failure record could not be appended: {storage_error}; reservation remains consumed')
 
 
-def evaluate_registered(dataset, config, protocol, code_identity, *, registry, run_id):
+def evaluate_registered(dataset, config, protocol, code_identity, *, registry, run_id, overlay=None):
     protocol = _validated_protocol(protocol, dataset)
-    registry.reserve_validation(run_id, identities(dataset, config, protocol, code_identity))
+    registry.reserve_validation(run_id, identities(dataset, config, protocol, code_identity, overlay=overlay))
     try:
-        report = evaluate_protocol(dataset, config, protocol, code_identity)
+        report = evaluate_protocol(dataset, config, protocol, code_identity, overlay=overlay)
         report['run_id'] = run_id
         report['historical_validation_attempt_count'] = sum(
             r['kind'] == 'validation' and r['status'] == 'reserved' for r in registry.records())
@@ -225,8 +247,8 @@ def evaluate_registered(dataset, config, protocol, code_identity, *, registry, r
 
 
 @fixed_decimal
-def release_holdout(artifact, dataset, config, protocol, code_identity, *, registry, run_id):
-    protocol = verify_selection(artifact, dataset, config, protocol, code_identity)
+def release_holdout(artifact, dataset, config, protocol, code_identity, *, registry, run_id, overlay=None):
+    protocol = verify_selection(artifact, dataset, config, protocol, code_identity, overlay=overlay)
     revealed = [bar.session.isoformat() for bar in dataset.bars
                 if protocol.holdout_start <= bar.session <= protocol.holdout_end]
     registry.reserve_holdout(run_id, artifact['integrity_digest'], artifact['identities'],
@@ -237,9 +259,9 @@ def release_holdout(artifact, dataset, config, protocol, code_identity, *, regis
                   'run_id': run_id, 'artifact_digest': artifact['integrity_digest'],
                   'selected_lookback': artifact['selected_lookback'], 'interval_reset': RESET,
                   'evaluation_caveat': CAVEAT,
-                  'scenarios': _interval(dataset, config, protocol, 'holdout', artifact['selected_lookback']),
-                  'benchmarks': {'cash': {'total_return':Decimal(0),'cash_interest':'excluded'},
-                                 'buy_hold':_interval(dataset,config,protocol,'holdout',artifact['selected_lookback'],'buy_hold')}}
+                  'scenarios': _interval(dataset, config, protocol, 'holdout', artifact['selected_lookback'], 'trend', overlay),
+                  'benchmarks': {'cash': {'total_return': Decimal(0), 'cash_interest': 'excluded'},
+                                 'buy_hold': _interval(dataset, config, protocol, 'holdout', artifact['selected_lookback'], 'buy_hold', overlay)}}
         registry.complete(run_id, digest(report), result=report)
         return report
     except BaseException as error:

@@ -13,6 +13,7 @@ REQUIRED_CONFIG_KEYS = (
     'max_quote_age_ms', 'max_account_age_ms', 'ack_timeout_ms', 'reconciliation_timeout_ms',
 )
 OPTIONAL_FEE_KEYS = ('commission_per_share', 'minimum_commission', 'exchange_fee_bps', 'sell_fee_bps')
+OPTIONAL_PACING_KEYS = ('outbound_rate_limit_per_sec', 'cancel_reserve_count', 'max_order_efficiency_ratio')
 
 
 def identifier(value, name):
@@ -69,12 +70,15 @@ class ControlConfig:
     minimum_commission: Decimal = Decimal(0)
     exchange_fee_bps: Decimal = Decimal(0)
     sell_fee_bps: Decimal = Decimal(0)
+    outbound_rate_limit_per_sec: int | None = None
+    cancel_reserve_count: int = 0
+    max_order_efficiency_ratio: Decimal | None = None
 
 
 def validate_config(raw):
     if not isinstance(raw, dict):
         raise InputError('control config: object required')
-    allowed = set(REQUIRED_CONFIG_KEYS) | set(OPTIONAL_FEE_KEYS)
+    allowed = set(REQUIRED_CONFIG_KEYS) | set(OPTIONAL_FEE_KEYS) | set(OPTIONAL_PACING_KEYS)
     missing = set(REQUIRED_CONFIG_KEYS) - set(raw)
     unknown = set(raw) - allowed
     if missing or unknown:
@@ -93,9 +97,17 @@ def validate_config(raw):
     times = {key: whole(raw[key], key, minimum=0 if key.startswith('max_') else 1)
              for key in ('max_quote_age_ms', 'max_account_age_ms', 'ack_timeout_ms', 'reconciliation_timeout_ms')}
     fees = {key: money(raw[key], key, False) if key in raw else Decimal(0) for key in OPTIONAL_FEE_KEYS}
+    pacing = {
+        'outbound_rate_limit_per_sec': (whole(raw['outbound_rate_limit_per_sec'], 'outbound_rate_limit_per_sec', minimum=2, maximum=5000)
+                                        if raw.get('outbound_rate_limit_per_sec') is not None else None),
+        'cancel_reserve_count': (whole(raw['cancel_reserve_count'], 'cancel_reserve_count', minimum=0, maximum=1000)
+                                 if 'cancel_reserve_count' in raw else 0),
+        'max_order_efficiency_ratio': (money(raw['max_order_efficiency_ratio'], 'max_order_efficiency_ratio', True)
+                                       if raw.get('max_order_efficiency_ratio') is not None else None),
+    }
     return ControlConfig(schema_version=1, mode='simulation', account='SIM', instrument='SPY',
                          currency='USD', initial_inventory=0,
-                         max_units=whole(raw['max_units'], 'max units'), **amounts, **times, **fees)
+                         max_units=whole(raw['max_units'], 'max units'), **amounts, **times, **fees, **pacing)
 
 
 @dataclass(frozen=True)

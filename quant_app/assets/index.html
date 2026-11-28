@@ -116,7 +116,7 @@
       <div class="chart-panel"><svg id="nav-chart" viewBox="0 0 900 230" role="img" aria-label="Recorded simulated NAV by session"></svg><p id="chart-empty" class="empty">A chart appears after a valid NAV mark is recorded.</p></div>
       <div class="portfolio-actions">
         <div class="accounting-panel"><h2>Record a simulated fill</h2><p id="fill-description">Only the latest verified proposal can be recorded. Nothing is submitted to a broker.</p><form id="fill-form" hidden><input type="hidden" name="decision_id"><div class="form-grid"><label>Declared fill price (USD)<input name="price" type="text" inputmode="decimal" required></label><label>Declared fees (USD)<input name="fees" type="text" inputmode="decimal" required></label></div><button type="submit">Record this simulated fill</button></form></div>
-        <div class="accounting-panel"><h2>Book controls</h2><p>Confirm settlement only when the simulated sale proceeds have settled. New deposits and withdrawals are not supported.</p><button type="button" data-action="recover_accounting" hidden>Recover pending accounting</button><button type="button" data-action="settle_cash">Confirm cash settled</button><hr><p id="halt-description">Pause all proposals when the simulated book needs review.</p><button type="button" class="danger" data-action="set_halt">Halt all proposals</button></div>
+        <div class="accounting-panel"><h2>Book controls &amp; T+1 settlement</h2><p id="settlement-note">Confirm settlement only when simulated sale proceeds have settled.</p><button type="button" data-action="recover_accounting" hidden>Recover pending accounting</button><button type="button" data-action="settle_cash">Confirm cash settled</button><hr><p id="halt-description">Pause all proposals when the simulated book needs review.</p><button type="button" class="danger" data-action="set_halt">Halt all proposals</button></div>
       </div>
     </div>
   </section>
@@ -129,6 +129,7 @@
         <p>Run `examples/synthetic_spy_daily.csv` with hysteresis band, multi-day confirm, rebalance cadence, and T-bill cash yield.</p>
         <form id="single-research-form">
           <div class="form-grid">
+            <label>Data bundle<select name="bundle_relpath" id="bundle-select"><option value="">examples/synthetic_spy_daily.csv (synthetic)</option></select></label>
             <label>SMA lookback<input name="lookback" type="number" min="2" max="250" value="50"></label>
             <label>Band (bps)<input name="band_bps" type="number" min="0" max="1000" value="50"></label>
             <label>Confirm days<input name="confirm_days" type="number" min="1" max="20" value="2"></label>
@@ -143,6 +144,7 @@
         <p>SPY / TLT / GLD trend sleeves + SHV T-bill defensive allocation with drift bands and T+1 settlement.</p>
         <form id="portfolio-research-form">
           <div class="form-grid">
+            <label>Universe bundle<select name="universe_relpath" id="universe-select"><option value="">examples/multi_asset (synthetic)</option></select></label>
             <label>Trend lookback<input name="lookback" type="number" min="2" max="80" value="20"></label>
             <label>Band (bps)<input name="band_bps" type="number" min="0" max="1000" value="75"></label>
             <label>Weighting<select name="weighting"><option value="inverse_volatility">inverse_volatility</option><option value="equal_weight">equal_weight</option></select></label>
@@ -192,6 +194,7 @@
       <div class="accounting-panel">
         <h2>G1/G2 Causal Quote-Flow 6-Model &amp; 12-Cell Sensitivity</h2>
         <form id="micro-form" class="inline-form">
+          <label>Quote tape<select name="tape_relpath" id="tape-select"><option value="">examples/microstructure/quote_tape.csv</option></select></label>
           <label>Entry latency (ms)<input name="l_entry_ms" type="number" min="0" max="5000" value="10"></label>
           <label>Feed delay (ms)<input name="feed_delay_ms" type="number" min="0" max="5000" value="0"></label>
           <label>Ridge L2 penalty<input name="l2_penalty" type="text" value="1.0"></label>
@@ -249,6 +252,8 @@
     </div>
     <div id="readiness-out" class="wb-out" hidden>
       <div class="metrics" id="readiness-metrics"></div>
+      <div class="section-heading"><h2>Shadow vs. Read-Only Broker Reconciliation</h2><small id="reconcile-sub"></small></div>
+      <div class="table-wrap"><table><thead><tr><th>Field</th><th>Shadow Book</th><th>Broker Snapshot</th><th>Discrepancy</th></tr></thead><tbody id="reconcile-rows"></tbody></table></div>
       <div class="portfolio-actions">
         <div class="accounting-panel"><h3>Allowlisted Proxy Methods</h3><ul id="allowed-methods" class="plain-list"></ul><h3>Explicitly Forbidden Order Methods</h3><ul id="forbidden-methods" class="plain-list"></ul></div>
         <div class="accounting-panel"><h3>Local Host Preflight Checks</h3><div class="table-wrap"><table><thead><tr><th>Check</th><th>Status</th><th>Detail</th></tr></thead><tbody id="preflight-rows"></tbody></table></div></div>
