@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "total_shares": 25000,
+  "horizon_seconds": 1800,
+  "intervals": 12,
+  "arrival_price": "500.00",
+  "daily_volatility": "0.015",
+  "adv_shares": 50000000,
+  "temporary_impact_eta": "0.0005",
+  "permanent_impact_gamma": "0.0001",
+  "risk_aversion": "0.0002"
+}

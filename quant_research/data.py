@@ -38,11 +38,16 @@ class Dataset:
     manifest_sha256: str
 
 
-def _validate_manifest(manifest):
+SYMBOL_PATTERN = re.compile(r'[A-Z0-9.-]{1,12}\Z')
+
+
+def _validate_manifest(manifest, *, allow_any_symbol=False):
     strict_keys(manifest, MANIFEST_KEYS, 'manifest')
     if type(manifest['schema_version']) is not int or manifest['schema_version'] != 1:
         raise InputError('unsupported manifest schema')
-    if manifest['symbol'] != 'SPY' or manifest['currency'] != 'USD':
+    symbol = manifest['symbol']
+    valid_symbol = (isinstance(symbol, str) and bool(SYMBOL_PATTERN.fullmatch(symbol))) if allow_any_symbol else symbol == 'SPY'
+    if not valid_symbol or manifest['currency'] != 'USD':
         raise InputError('unsupported symbol or currency')
     if manifest['kind'] not in ('synthetic', 'historical'):
         raise InputError('unknown data provenance kind')
@@ -73,9 +78,9 @@ def _validate_manifest(manifest):
     return dates
 
 
-def load_dataset(csv_path, manifest_path):
+def load_dataset(csv_path, manifest_path, *, allow_any_symbol=False):
     manifest, manifest_bytes = read_json_document(manifest_path)
-    expected = _validate_manifest(manifest)
+    expected = _validate_manifest(manifest, allow_any_symbol=allow_any_symbol)
     try:
         content = Path(csv_path).read_bytes()
         raw_text = content.decode('utf-8')

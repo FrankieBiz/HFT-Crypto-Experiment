@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from decimal import Decimal
 
+from quant_core.risk import DrawdownState, check_order_limits
 from .costs import FillEstimate, estimate_fill
 from .serde import InputError, fixed_decimal, whole
 
@@ -18,21 +19,6 @@ class Admission:
 class Sizing:
     quantity: int
     reason: str
-
-
-@dataclass(frozen=True)
-class DrawdownState:
-    peak: Decimal
-    maximum: Decimal
-    halted: bool
-
-    @fixed_decimal
-    def mark(self, nav, threshold):
-        if not nav.is_finite() or nav < 0 or self.peak <= 0:
-            raise InputError('invalid portfolio mark')
-        peak = max(self.peak, nav)
-        decline = (peak - nav) / peak
-        return DrawdownState(peak, max(self.maximum, decline), self.halted or decline >= threshold)
 
 
 @fixed_decimal
@@ -54,8 +40,13 @@ def admit(*, side, quantity, cash, shares, nav, open_price, previous_volume,
     if estimate.notional > config.max_order_notional:
         return Admission(False, 'ORDER_NOTIONAL_LIMIT')
     if side == 'SELL':
-        if quantity > shares:
-            return Admission(False, 'INVENTORY_LIMIT')
+        ok, reason = check_order_limits(
+            side=side, quantity=quantity, price=estimate.price, cash=cash, shares=shares,
+            nav=nav, max_units=config.max_shares, max_order_notional=config.max_order_notional,
+            halted=halted,
+        )
+        if not ok:
+            return Admission(False, reason)
         if estimate.notional <= estimate.fees:
             return Admission(False, 'NONPOSITIVE_PROCEEDS')
     else:
@@ -75,7 +66,6 @@ def size_entry(desired, cash, nav, open_price, previous_volume, config, multipli
         return Sizing(0, 'BELOW_ONE_SHARE')
     if halted:
         return Sizing(0, 'HALTED')
-    # All buy limits are monotone in size; binary search avoids per-share loops.
     low, high = 0, min(desired, config.max_shares, int(previous_volume * config.participation_limit))
     while low < high:
         candidate = (low + high + 1) // 2

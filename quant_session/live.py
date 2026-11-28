@@ -7,8 +7,8 @@ real-time quote is IEX's own best bid/offer: one venue, not the national best qu
 """
 from datetime import datetime, time, timedelta, timezone
 
+from quant_core.serde import InputError, decimal_value, fixed_decimal, strict_keys, whole
 from quant_data.alpaca import DATA_URL, NEW_YORK, _calendar_sessions, _decimal, _get_json
-from quant_research.serde import InputError, decimal_value, strict_keys, whole
 
 QUOTE_TYPE = 'alpaca_iex_realtime'
 PORTFOLIO_KEYS = ('schema_version', 'cash', 'settled_cash', 'shares', 'peak_nav', 'halted')
@@ -45,7 +45,7 @@ def latest_quote(get):
         raise InputError('IEX quote is crossed or locked; rerun in a moment')
     stamp = quote['t'].replace('Z', '+00:00')
     whole_seconds, _, rest = stamp.partition('.')
-    if rest:  # keep microseconds; Alpaca sends nanoseconds
+    if rest:  # keep microseconds; Alpaca sends nanoseconds (required for Python 3.11)
         digits = rest[:rest.index('+')] if '+' in rest else rest
         stamp = f'{whole_seconds}.{digits[:6].ljust(6, "0")}+00:00'
     try:
@@ -57,6 +57,7 @@ def latest_quote(get):
     return {'bid': format(bid, 'f'), 'ask': format(ask, 'f'), 'as_of': _utc(as_of), 'data_type': QUOTE_TYPE}
 
 
+@fixed_decimal
 def build_snapshot(portfolio, quote, now, today):
     """Mark the declared SIM book at the bid; the planner applies every gate."""
     strict_keys(portfolio, PORTFOLIO_KEYS, 'shadow portfolio')
@@ -82,12 +83,7 @@ def build_snapshot(portfolio, quote, now, today):
 
 
 def market_clock(calendar, now, *, after_open=timedelta(minutes=1), wake=time(6, 0)):
-    """Return (state, seconds until today's run, seconds until tomorrow's wake-up).
-
-    state is 'open' (a session runs today and has not closed), 'closed' (no session
-    today) or 'after' (today's session already closed). Times follow the exchange
-    calendar in New York time, so holidays, early closes and DST are handled.
-    """
+    """Return (state, seconds until today's run, seconds until tomorrow's wake-up)."""
     if now.utcoffset() is None:
         raise InputError('timezone-aware time required')
     today = now.astimezone(NEW_YORK).date()

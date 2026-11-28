@@ -7,8 +7,7 @@ from pathlib import Path
 import sys
 from urllib.parse import urlsplit
 
-from quant_research.__main__ import publish_report
-from quant_research.serde import InputError
+from quant_core.serde import InputError, publish_report
 from .render import render_page, read_report
 
 MAX_PAGE = 32 * 1024 * 1024
@@ -44,12 +43,75 @@ def make_server(page, *, port=8765):
     return HTTPServer(('127.0.0.1', port), Handler)
 
 
+def _format_extras(paths):
+    extras = []
+    for label, path in paths:
+        if path is None:
+            continue
+        doc, _ = read_report(path)
+        if label == 'Multi-Asset Portfolio':
+            t = doc.get('trend', {})
+            extras.append({
+                'title': label,
+                'summary': f"Return={t.get('total_return')} · MaxDD={t.get('maximum_drawdown')} · "
+                           f"Trades={t.get('trade_count')} · Yield={t.get('cash_yield_earned')}",
+            })
+        elif label == 'CPCV / DSR':
+            dsr = doc.get('deflated_sharpe', {})
+            extras.append({
+                'title': label,
+                'summary': f"Splits={doc.get('split_count')} · PBO={doc.get('pbo')} · "
+                           f"DSR={dsr.get('deflated_sharpe_prob')} · Best=SMA-{dsr.get('best_candidate_lookback')}",
+            })
+        elif label == 'G0 Economics':
+            extras.append({
+                'title': label,
+                'summary': f"Status={doc.get('status')} · DailyCost=${doc.get('daily_recurring_cost')} · "
+                           f"Rows={len(doc.get('rows', []))}",
+            })
+        elif label == 'G1/G2 Microstructure':
+            st = doc.get('sealed_test') or {}
+            extras.append({
+                'title': label,
+                'summary': f"Selected={doc.get('selected_candidate')} · "
+                           f"SealedMeanNet=${st.get('test_mean_daily_net', 'N/A')} · "
+                           f"Cells={len(doc.get('latency_feed_sensitivity_12_cell') or [])}",
+            })
+        elif label == 'G3 Evidence Gate':
+            extras.append({
+                'title': label,
+                'summary': f"Assessment={doc.get('numeric_assessment')} · "
+                           f"Promotion={doc.get('promotion_allowed')}",
+            })
+        elif label == 'Almgren-Chriss Plan':
+            p = doc.get('primary', {})
+            extras.append({
+                'title': label,
+                'summary': f"Shares={doc.get('total_shares')} · ExpImpact={p.get('expected_cost_bps')} bps · "
+                           f"Frontier={len(doc.get('efficient_frontier', []))}",
+            })
+        elif label == 'IBKR Capture Sim':
+            extras.append({
+                'title': label,
+                'summary': f"Capture={doc.get('status')} · Trading={doc.get('trading_readiness')} · "
+                           f"OrdersEnabled={doc.get('orders_enabled')}",
+            })
+    return extras
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Read-only completed offline report viewer.')
     commands = parser.add_subparsers(dest='command', required=True)
     render = commands.add_parser('render')
     render.add_argument('--research', type=Path, required=True)
     render.add_argument('--control', type=Path, action='append', default=[])
+    render.add_argument('--portfolio', type=Path)
+    render.add_argument('--cpcv', type=Path)
+    render.add_argument('--economics', type=Path)
+    render.add_argument('--microstructure', type=Path)
+    render.add_argument('--evidence', type=Path)
+    render.add_argument('--execution', type=Path)
+    render.add_argument('--broker', type=Path)
     render.add_argument('--output', type=Path, required=True)
     serve = commands.add_parser('serve')
     serve.add_argument('--page', type=Path, required=True)
@@ -61,7 +123,16 @@ def main(argv=None):
                 raise InputError('output exists or parent missing')
             report, digest = read_report(args.research)
             controls = [read_report(path)[0] for path in args.control]
-            publish_report(args.output, render_page(report, controls, report_sha256=digest))
+            extras = _format_extras([
+                ('Multi-Asset Portfolio', args.portfolio),
+                ('CPCV / DSR', args.cpcv),
+                ('G0 Economics', args.economics),
+                ('G1/G2 Microstructure', args.microstructure),
+                ('G3 Evidence Gate', args.evidence),
+                ('Almgren-Chriss Plan', args.execution),
+                ('IBKR Capture Sim', args.broker),
+            ])
+            publish_report(args.output, render_page(report, controls, report_sha256=digest, extras=extras))
             print(f'Wrote read-only offline view: {args.output}')
             return 0
         if not 0 <= args.port <= 65535:

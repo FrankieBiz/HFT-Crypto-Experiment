@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import tempfile
 
-from quant_research.serde import InputError, iso_date, read_json_document, whole
+from quant_core.serde import InputError, iso_date, read_json_document, whole
 from .template import PAGE
 
 MAX_REPORT = 32 * 1024 * 1024
@@ -80,7 +80,23 @@ def _strategy(raw):
     return result
 
 
-def render_page(research, controls, *, report_sha256=None):
+def _summarize_extras(extras):
+    if not extras:
+        return []
+    if not isinstance(extras, list) or len(extras) > 32:
+        raise InputError('extras must be a bounded list')
+    normalized = []
+    for item in extras:
+        if not isinstance(item, dict):
+            raise InputError('extra suite item must be an object')
+        normalized.append({
+            'title': _text(item.get('title'), 256),
+            'summary': _text(item.get('summary'), 1024),
+        })
+    return normalized
+
+
+def render_page(research, controls, *, report_sha256=None, extras=None):
     try:
         if (type(research.get('schema_version')) is not int or research['schema_version'] != 1
                 or research.get('mode') != 'offline_research'
@@ -139,7 +155,8 @@ def render_page(research, controls, *, report_sha256=None):
         payload = {'kind': research['data_kind'], 'initial': initial, 'lookback': lookback,
                    'source': _text(research['provenance']['source']), 'hashes': hashes,
                    'report_sha256': report_sha256, 'assumptions': assumptions,
-                   'scenarios': normalized, 'controls': control_rows}
+                   'scenarios': normalized, 'controls': control_rows,
+                   'extras': _summarize_extras(extras)}
     except (KeyError, AttributeError, TypeError) as error:
         raise InputError('malformed report structure') from error
     encoded = json.dumps(payload, ensure_ascii=True, allow_nan=False)

@@ -252,16 +252,17 @@ refuse to write Alpaca data anywhere in this repository except the ignored
 
 ## Other components
 
-These are offline reference tools from earlier work. Commands are in the
-[component reference](docs/reference/components.md).
+Zero third-party runtime dependencies across all 13 Python standard-library packages.
+Commands and contracts are detailed in [component reference](docs/reference/components.md).
 
-- **Research engine:** replay, chronological evaluation and single-use holdouts with
-  1×/2×/5× costs, dividend receivables, drawdown halts and rejected-trade reports.
-- **Order-control reference (SIM only):** a fail-closed reservation, reconciliation and
-  journal model with 14 acceptance scenarios. It is not an IBKR adapter.
-- **Results dashboard:** a static HTML view of research and control reports.
-- **Paper Gateway check:** a read-only API handshake test. It requests no data and sends no orders.
-- **Local GPU preflight:** an environment inventory for possible future model work.
+- **Shared core (`quant_core`):** canonical JSON, atomic durability (`fsync` + directory sync), bounded streaming CSV/JSONL readers, and shared drawdown/risk guards.
+- **Data intake (`quant_data`):** Alpaca free-plan IEX default (`--feed iex`) with enforced delayed-SIP boundaries, multi-symbol intake, single-asset `.qdata`, and aligned multi-asset `.mqdata` bundles.
+- **Research engine (`quant_research`):** dividend-aware SMA trend & buy-and-hold benchmark, optional hysteresis bands / confirmation filter / weekly or monthly cadence / cash yield, inverse-volatility multi-asset portfolio + defensive T-bill sleeve with T+1 cash settlement, walk-forward bootstrap diagnostics, CPCV with purging/embargoing, PSR, DSR, PBO, and single-use holdout registry.
+- **Economic & microstructure diagnostics (`quant_economics`, `quant_microstructure`, `quant_evidence`):** G0 fee/funding break-even grid, G1/G2 causal L1 quote-flow replay (Stoikov microprice + normalized OFI, pure-stdlib Ridge, T+1 settled cash, 12-cell latency × feed-delay sensitivity), and G3 30-day block bootstrap assessment.
+- **Optimal execution & order controls (`quant_execution`, `quant_control`):** Almgren–Chriss discrete execution trajectories + Implementation Shortfall attribution; fail-closed SIM order-control engine with 14 acceptance scenarios (A01–A14), fee reservation, GTD expiry, and IBKR pacing/order-efficiency monitors.
+- **Read-only broker capture (`quant_broker`):** allowlisted passive transport wrapper (`reqPositions`, `reqAccountSummary`, `reqAllOpenOrders`, `reqExecutions` — no order submission methods), privacy aliasing, and offline `capture-sim` rehearsal.
+- **Hardened shadow desk & workbench (`quant_session`, `quant_app`, `quant_view`):** atomic ledger-backed risk memory (`entry_halted` persists across restarts), study readiness & crash recovery, heartbeat watchdog (`check_shadow_health.py`), static report viewer (`dashboard.html`), and loopback operator web workbench (`make app`).
+- **Paper Gateway & host preflight (`scripts/check_paper_gateway.py`, `quant_local`):** optional read-only API connectivity check and local CPU/RAM/GPU environment inventory.
 
 ## Research history
 

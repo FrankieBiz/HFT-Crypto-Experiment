@@ -52,3 +52,14 @@ class BuildTests(unittest.TestCase):
             report=json.loads(output.read_text())
             self.assertEqual(report['code']['research'],source_identity())
             self.assertEqual(report['code']['control'],source_identity(package='quant_control'))
+
+    def test_archive_help_covers_new_suites(self):
+        with tempfile.TemporaryDirectory() as folder:
+            archive = Path(folder) / 'suites.pyz'
+            built = subprocess.run([sys.executable, str(ROOT / 'scripts/build.py'),
+                                    '--output', str(archive)], capture_output=True, text=True)
+            self.assertEqual(built.returncode, 0, built.stderr)
+            for cmd in ('economics', 'evidence', 'microstructure', 'execution', 'broker', 'app'):
+                res = subprocess.run([sys.executable, str(archive), cmd, '--help'],
+                                     cwd=folder, env={}, capture_output=True, text=True)
+                self.assertEqual(res.returncode, 0, f'{cmd}: {res.stderr}')

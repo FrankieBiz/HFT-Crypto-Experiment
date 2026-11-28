@@ -5,8 +5,8 @@ from datetime import date
 from decimal import Decimal
 
 from .risk import DrawdownState, admit, size_entry
-from .serde import InputError, fixed_decimal
-from .strategy import TrendSignal, trend_signals
+from .serde import InputError, fixed_decimal, whole
+from .strategy import TrendSignal, adaptive_trend_signals, trend_signals
 
 ZERO = Decimal(0)
 
@@ -18,31 +18,48 @@ class Receivable:
 
 
 @fixed_decimal
-def simulate(bars, config, evaluation_start, strategy='trend', multiplier=1):
+def simulate(bars, config, evaluation_start, strategy='trend', multiplier=1, *,
+             band_bps=0, confirm_days=1, cadence='daily', period_ends=None,
+             cash_yield_annual_bps=ZERO):
     if config.mode != 'simulation' or config.symbol != 'SPY':
         raise InputError('only offline SPY simulation is supported')
     if strategy not in ('trend', 'buy_hold'):
         raise InputError('unknown strategy')
     if type(multiplier) is not int or multiplier not in (1, 2, 5):
         raise InputError('unknown cost scenario')
+    whole(band_bps, 'band_bps', minimum=0, maximum=5000)
+    whole(confirm_days, 'confirm_days', minimum=1, maximum=60)
+    if not isinstance(cash_yield_annual_bps, Decimal) or not cash_yield_annual_bps.is_finite() or cash_yield_annual_bps < 0:
+        raise InputError('cash_yield_annual_bps must be a finite nonnegative Decimal')
     sessions = [bar.session for bar in bars]
     if evaluation_start not in sessions:
         raise InputError('evaluation start must be a supplied session')
     start = sessions.index(evaluation_start)
     if start < config.lookback:
         raise InputError('evaluation start requires lookback prior completed sessions')
-    signals = trend_signals(bars, config.lookback)
+    if band_bps == 0 and confirm_days == 1 and cadence == 'daily':
+        signals = trend_signals(bars, config.lookback)
+    else:
+        signals = adaptive_trend_signals(
+            bars, config.lookback, band_bps=band_bps, confirm_days=confirm_days,
+            cadence=cadence, period_ends=period_ends,
+        )
     cash = config.initial_cash
     shares = 0
     receivables = []
     drawdown = DrawdownState(config.initial_cash, ZERO, False)
     previous_nav = config.initial_cash
     trades, rejections, equity_curve = [], [], []
-    fees_paid = friction_paid = ZERO
+    fees_paid = friction_paid = cash_yield_earned = ZERO
     exposure_sessions = 0
+    daily_yield_rate = cash_yield_annual_bps / Decimal(10000) / Decimal(252)
 
     for index in range(start, len(bars)):
         bar, previous = bars[index], bars[index - 1]
+        if daily_yield_rate > 0 and cash > 0:
+            yield_accrued = cash * daily_yield_rate
+            cash += yield_accrued
+            cash_yield_earned += yield_accrued
         cash += sum((r.amount for r in receivables if r.pay_date <= bar.session), ZERO)
         receivables = [r for r in receivables if r.pay_date > bar.session]
         # Entitlement belongs to inventory held before ex-date trading.
@@ -105,7 +122,7 @@ def simulate(bars, config, evaluation_start, strategy='trend', multiplier=1):
         previous_nav = nav
 
     final = equity_curve[-1]
-    return {
+    report = {
         'strategy': f'sma_{config.lookback}_long_cash' if strategy == 'trend' else 'buy_hold_same_risk',
         'evaluation_start': evaluation_start, 'evaluation_end': bars[-1].session,
         'evaluated_sessions': len(equity_curve), 'exposure_sessions': exposure_sessions,
@@ -119,17 +136,30 @@ def simulate(bars, config, evaluation_start, strategy='trend', multiplier=1):
         'unpaid_distributions': [{'pay_date': r.pay_date, 'amount': r.amount} for r in receivables],
         'unexecuted_last_close_target': signals[-1] if strategy == 'trend' else TrendSignal.LONG,
     }
+    if cash_yield_annual_bps > 0:
+        report['cash_yield_earned'] = cash_yield_earned
+        report['cash_yield_annual_bps'] = cash_yield_annual_bps
+    return report
 
 
 @fixed_decimal
-def run_research(dataset, config, evaluation_start):
+def run_research(dataset, config, evaluation_start, *, band_bps=0, confirm_days=1,
+                 cadence='daily', period_ends=None, cash_yield_annual_bps=ZERO):
+    extra = {'band_bps': band_bps, 'confirm_days': confirm_days, 'cadence': cadence,
+             'period_ends': period_ends, 'cash_yield_annual_bps': cash_yield_annual_bps}
+    cash_bench = ZERO
+    if cash_yield_annual_bps > 0:
+        sessions = [b.session for b in dataset.bars]
+        count = len(sessions) - sessions.index(evaluation_start)
+        daily = cash_yield_annual_bps / Decimal(10000) / Decimal(252)
+        cash_bench = (Decimal(1) + daily) ** count - Decimal(1)
     return {
         'mode': 'offline_research', 'strategy_validation': 'unproven',
-        'data_kind': dataset.manifest['kind'], 'cash_benchmark_return': ZERO,
+        'data_kind': dataset.manifest['kind'], 'cash_benchmark_return': cash_bench,
         'scenarios': [
             {'cost_multiplier': multiplier,
-             'trend': simulate(dataset.bars, config, evaluation_start, 'trend', multiplier),
-             'buy_hold': simulate(dataset.bars, config, evaluation_start, 'buy_hold', multiplier)}
+             'trend': simulate(dataset.bars, config, evaluation_start, 'trend', multiplier, **extra),
+             'buy_hold': simulate(dataset.bars, config, evaluation_start, 'buy_hold', multiplier, **extra)}
             for multiplier in (1, 2, 5)
         ],
     }

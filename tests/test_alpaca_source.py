@@ -74,8 +74,8 @@ class FakeAlpaca:
         return re.sub(r'"@@([^"]+)@@"', r'\1', text).encode()
 
 
-def fetched(fake):
-    return alpaca.fetch_inputs(fake, START, END, clock=CLOCK)
+def fetched(fake, *, symbol='SPY', feed='iex', clock=CLOCK):
+    return alpaca.fetch_inputs(fake, START, END, symbol=symbol, feed=feed, clock=clock)
 
 
 class AlpacaSourceTests(unittest.TestCase):
@@ -94,9 +94,21 @@ class AlpacaSourceTests(unittest.TestCase):
         self.assertEqual(dataset.bars[0].open, Decimal('500.10'))
         self.assertEqual(dataset.manifest['kind'], 'historical')
         self.assertEqual(check['flagged'], 0)
+        self.assertEqual(check['feed'], 'iex')
         daily = next(url for url in fake.urls if 'timeframe=1Day' in url)
-        for part in ('adjustment=raw', 'feed=sip', 'start=2024-03-11', 'end=2024-03-23'):
+        for part in ('adjustment=raw', 'feed=iex', 'start=2024-03-11T04', 'end=2024-03-23T03'):
             self.assertIn(part, daily)
+
+    def test_explicit_sip_enforces_historical_delay_and_bounds(self):
+        fake = FakeAlpaca()
+        files = fetched(fake, feed='sip')
+        self.assertIn('SIP consolidated', json.loads(files['metadata.json'])['review_note'])
+        daily = next(url for url in fake.urls if 'timeframe=1Day' in url)
+        self.assertIn('feed=sip', daily)
+        # Inside the 16-minute SIP historical delay window fails closed before requesting bars.
+        too_recent = lambda: datetime(2024, 3, 22, 20, 10, 0, tzinfo=timezone.utc)
+        with self.assertRaisesRegex(InputError, 'historical delay window'):
+            fetched(FakeAlpaca(), feed='sip', clock=too_recent)
 
     def test_pages_are_followed_until_the_token_ends(self):
         fake = FakeAlpaca(page_size=3)

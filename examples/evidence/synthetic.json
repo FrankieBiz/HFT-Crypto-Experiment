@@ -1,0 +1,1130 @@
+{
+  "schema_version": 1,
+  "evidence_kind": "synthetic",
+  "experiment_id": "invented-experiment",
+  "candidate_id": "invented-candidate",
+  "source_notes": "Invented 30-weekday cohort. Positive primary mean depends on one good day. Not a verified exchange calendar or empirical result.",
+  "cost_notes": "Invented $1 variable and $1 allocated recurring cost per day. Stress rows are invented, not calibrated execution.",
+  "scheduled_sessions": [
+    "2026-08-03",
+    "2026-08-04",
+    "2026-08-05",
+    "2026-08-06",
+    "2026-08-07",
+    "2026-08-10",
+    "2026-08-11",
+    "2026-08-12",
+    "2026-08-13",
+    "2026-08-14",
+    "2026-08-17",
+    "2026-08-18",
+    "2026-08-19",
+    "2026-08-20",
+    "2026-08-21",
+    "2026-08-24",
+    "2026-08-25",
+    "2026-08-26",
+    "2026-08-27",
+    "2026-08-28",
+    "2026-08-31",
+    "2026-09-01",
+    "2026-09-02",
+    "2026-09-03",
+    "2026-09-04",
+    "2026-09-07",
+    "2026-09-08",
+    "2026-09-09",
+    "2026-09-10",
+    "2026-09-11"
+  ],
+  "scenarios": {
+    "primary": [
+      {
+        "session": "2026-08-03",
+        "gross_pnl": "32",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-04",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-05",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-06",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-07",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-10",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-11",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-12",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-13",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-14",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-17",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-18",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-19",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-20",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-21",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-24",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-25",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-26",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-27",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-28",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-31",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-01",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-02",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-03",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-04",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-07",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-08",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-09",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-10",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-11",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      }
+    ],
+    "double_friction": [
+      {
+        "session": "2026-08-03",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-04",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-05",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-06",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-07",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-10",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-11",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-12",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-13",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-14",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-17",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-18",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-19",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-20",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-21",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-24",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-25",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-26",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-27",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-28",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-31",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-01",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-02",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-03",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-04",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-07",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-08",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-09",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-10",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-11",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      }
+    ],
+    "tail_delay": [
+      {
+        "session": "2026-08-03",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-04",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-05",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-06",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-07",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-10",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-11",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-12",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-13",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-14",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-17",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-18",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-19",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-20",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-21",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-24",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-25",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-26",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-27",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-28",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-31",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-01",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-02",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-03",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-04",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-07",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-08",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-09",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-10",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-11",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      }
+    ],
+    "conservative_liquidity": [
+      {
+        "session": "2026-08-03",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-04",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-05",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-06",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-07",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-10",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-11",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-12",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-13",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-14",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-17",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-18",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-19",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-20",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-21",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-24",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-25",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-26",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-27",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-28",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-08-31",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-01",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-02",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-03",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-04",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-07",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-08",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-09",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-10",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      },
+      {
+        "session": "2026-09-11",
+        "gross_pnl": "2",
+        "variable_cost": "1",
+        "recurring_cost": "1",
+        "outcome_bounded": true,
+        "constraints_satisfied": true,
+        "quality_notes": ""
+      }
+    ]
+  }
+}

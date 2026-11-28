@@ -25,12 +25,26 @@ From the repository root:
 make check build demo
 ```
 
-This runs the tests, builds `dist/quant-system.pyz`, and creates a fresh directory
-under `.research-output/` with research, validation, holdout, all 14 control scenarios,
-and crash/restart artifacts, plus shadow buy/hold/sell/blocked reports and durable
-retry/conflict checks. `summary.json` records the end-to-end result.
-The portable archive supports `python3 dist/quant-system.pyz research ...` and
-`python3 dist/quant-system.pyz control ...`; it can run outside this checkout.
+This runs the tests, compiles all 13 packages, builds `dist/quant-system.pyz`, and creates a
+fresh directory under `.research-output/` with single-asset and multi-asset portfolio replays,
+walk-forward + CPCV diagnostics, holdout/recovery checks, G0–G3 microstructure & evidence reports,
+Almgren–Chriss execution schedules, read-only `capture-sim` broker observation, all 14 control
+scenarios, shadow buy/hold/sell/blocked reports, and a unified `dashboard.html` view. `summary.json`
+records the end-to-end result.
+
+The portable archive (`dist/quant-system.pyz`) exposes all twelve top-level commands outside the checkout:
+`research`, `control`, `local`, `data`, `view`, `session`, `economics`, `evidence`, `microstructure`,
+`execution`, `broker`, and `app`.
+
+To start the interactive local operator desk & offline workbench:
+
+```sh
+make app
+```
+
+The loopback workbench binds strictly to `127.0.0.1`, enforces `Host`/`Origin`/CSRF token checks,
+keeps credentials outside the checkout, starts no background jobs without explicit user actions,
+and never places broker orders.
 
 ## Results dashboard
 

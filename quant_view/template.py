@@ -29,11 +29,13 @@ svg{width:100%;height:auto;display:block}.chart-caption{display:flex;justify-con
 table{border-collapse:collapse;width:100%;font-size:13px;margin-top:15px}th{text-align:left;color:var(--muted);font-weight:400;font-size:11px;padding:9px 10px;border-bottom:1px solid var(--line)}
 td{padding:12px 10px;border-bottom:1px solid var(--line)}.table-wrap{overflow:auto}.state{font:11px Menlo,monospace;color:var(--teal)}.state.halt{color:var(--red)}
 details{margin-top:15px}summary{cursor:pointer;color:var(--teal);font-size:13px}.hash{font:11px/1.7 Menlo,monospace;overflow-wrap:anywhere;margin:12px 0}.source{font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto}
+.extra-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:16px}.extra-card{border:1px solid var(--line);border-radius:4px;padding:12px 14px;background:#f5f3ed}
+.extra-card strong{display:block;font-size:13px;margin-bottom:4px}.extra-card span{font:12px/1.5 Menlo,monospace;color:var(--muted)}
 li{margin:8px 0;font-size:12px;color:var(--muted)}footer{color:var(--muted);font-size:11px;margin-top:15px;padding-bottom:25px}
-@media(max-width:1050px){.layout{grid-template-columns:1fr;gap:15px}aside{border:0;border-bottom:1px solid var(--line);padding-bottom:15px}aside dl,aside p{display:none}aside .side-title{font-size:19px}.metrics .value{font-size:22px}}
+@media(max-width:1050px){.layout{grid-template-columns:1fr;gap:15px}aside{border:0;border-bottom:1px solid var(--line);padding-bottom:15px}aside dl,aside p{display:none}aside .side-title{font-size:19px}.metrics .value,.extra-grid{font-size:22px;grid-template-columns:1fr}}
 @media(max-width:620px){header{gap:18px;flex-wrap:wrap}nav{gap:16px;font-size:12px}.badge{margin-left:0}.layout{padding-top:24px}h1{font-size:30px}.metrics{grid-template-columns:1fr 1fr}.metric:nth-child(3){border-left:0;padding-left:0}.metric:nth-child(n+3){border-top:1px solid var(--line)}.panel{padding:15px}.holdings{grid-template-columns:1fr 1fr}.value{font-size:22px}}
 </style></head><body>
-<header><div class="brand">HFT / IBKR</div><nav aria-label="Report sections"><a href="#research">Research</a><a href="#controls">Controls</a><a href="#provenance">Provenance</a></nav><span class="badge">Offline simulation</span></header>
+<header><div class="brand">HFT / IBKR</div><nav aria-label="Report sections"><a href="#research">Research</a><a href="#controls">Controls</a><a href="#suites">Suites</a><a href="#provenance">Provenance</a></nav><span class="badge">Offline simulation</span></header>
 <div class="layout"><aside><h2 class="side-title">The research ledger</h2><p class="muted small">Stored results, explicit assumptions, and an audit trail.</p><dl><dt>Instrument</dt><dd>SPY · USD</dd><dt>Hypothesis</dt><dd id="hypothesis"></dd><dt>Signal timing</dt><dd>Close → next open</dd><dt>Positioning</dt><dd>Whole shares · long / cash</dd><dt>Execution</dt><dd>Simulation only</dd></dl></aside>
 <main id="research"><div class="title-line"><h1>Daily trend research</h1><span id="kind" class="kind"></span></div><p class="subtitle" id="interval"></p>
 <div class="notice" id="notice"></div>
@@ -45,8 +47,9 @@ li{margin:8px 0;font-size:12px;color:var(--muted)}footer{color:var(--muted);font
 <div class="legend"><span><i class="dot"></i>Trend</span><span><i class="dot hold"></i>Buy and hold</span><span>— Initial cash</span></div>
 <svg id="chart" viewBox="0 0 850 300" role="img" aria-label="Trend and buy-and-hold portfolio values"></svg><div class="chart-caption"><span id="start"></span><span id="end"></span></div>
 <div class="holdings"><div class="holding"><span>Final trend NAV</span><strong id="nav"></strong></div><div class="holding"><span>Final cash</span><strong id="cash"></strong></div><div class="holding"><span>Final shares</span><strong id="shares"></strong></div><div class="holding"><span>Unpaid distributions</span><strong id="receivables"></strong></div></div></section>
-<section class="panel" id="controls"><h2>Order & recovery replay</h2><p class="small muted">Synthetic scenario snapshots. A READY state belongs to the replay, not a connected account. Rejected configurations have no final state to display.</p><div class="table-wrap"><table><thead><tr><th>Scenario</th><th>Final replay state</th><th>Orders retained</th><th>Halt reasons</th></tr></thead><tbody id="control-rows"></tbody></table></div><p id="empty-controls" class="muted small" hidden>No control reports were supplied for this snapshot.</p></section>
-<section class="panel" id="provenance"><h2>Evidence & assumptions</h2><p class="small muted">Source declarations and hashes identify inputs; they do not independently verify data quality or licensing.</p><div id="hashes"></div><details><summary>Source declarations</summary><div class="source" id="source"></div></details><details><summary>Simulation assumptions</summary><ul id="assumptions"></ul></details></section>
+<section class="panel" id="controls"><h2>Order &amp; recovery replay</h2><p class="small muted">Synthetic scenario snapshots. A READY state belongs to the replay, not a connected account. Rejected configurations have no final state to display.</p><div class="table-wrap"><table><thead><tr><th>Scenario</th><th>Final replay state</th><th>Orders retained</th><th>Halt reasons</th></tr></thead><tbody id="control-rows"></tbody></table></div><p id="empty-controls" class="muted small" hidden>No control reports were supplied for this snapshot.</p></section>
+<section class="panel" id="suites" hidden><h2>Extended offline research &amp; control suites</h2><p class="small muted">Summaries from multi-asset portfolio, CPCV/DSR, G0–G3 microstructure, Almgren–Chriss execution, and read-only broker capture simulations.</p><div id="extra-grid" class="extra-grid"></div></section>
+<section class="panel" id="provenance"><h2>Evidence &amp; assumptions</h2><p class="small muted">Source declarations and hashes identify inputs; they do not independently verify data quality or licensing.</p><div id="hashes"></div><details><summary>Source declarations</summary><div class="source" id="source"></div></details><details><summary>Simulation assumptions</summary><ul id="assumptions"></ul></details></section>
 <footer>Read-only report snapshot. No broker connection, live prices, credentials, or order submission.</footer></main></div>
 <script type="application/json" id="report-data">__REPORT_DATA__</script>
 <script>
@@ -69,14 +72,19 @@ function update(index){
  const lo=all.reduce((a,b)=>Math.min(a,b)),hi=all.reduce((a,b)=>Math.max(a,b)),pad=Math.max((hi-lo)*.12,Math.max(Math.abs(lo),Math.abs(hi))*.0001,1),min=lo-pad,max=hi+pad;
  const y=n=>270-(Number(n)-min)/(max-min)*240,x=i=>65+i/(Math.max(t.curve.length-1,1))*770;
  const path=curve=>curve.map((p,i)=>(i?'L':'M')+x(i).toFixed(2)+','+y(p.nav).toFixed(2)).join(' ');
- let svg='';for(let i=0;i<5;i++){const value=min+(max-min)*i/4,yy=y(value);svg+='<line x1="65" x2="835" y1="'+yy+'" y2="'+yy+'" stroke="#e2e4dc"/><text x="0" y="'+(yy+4)+'" fill="#64716b" font-size="10" font-family="Menlo,monospace">'+Math.round(value).toLocaleString('en-US')+'</text>';}
- svg+='<line x1="65" x2="835" y1="'+y(data.initial)+'" y2="'+y(data.initial)+'" stroke="#9fa89e" stroke-dasharray="4 5"/>';
- svg+='<path d="'+path(h.curve)+'" fill="none" stroke="#b28a35" stroke-width="2"/><path d="'+path(t.curve)+'" fill="none" stroke="#176c61" stroke-width="2.5"/>';
- el('chart').innerHTML=svg;
+ const svg=el('chart');
+ svg.replaceChildren();
+ const add=(tag,attrs,txt)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));if(txt!==undefined)n.textContent=txt;svg.append(n);};
+ for(let i=0;i<5;i++){const value=min+(max-min)*i/4,yy=y(value);add('line',{x1:65,x2:835,y1:yy,y2:yy,stroke:'#e2e4dc'});add('text',{x:0,y:yy+4,fill:'#64716b','font-size':10,'font-family':'Menlo,monospace'},Math.round(value).toLocaleString('en-US'));}
+ add('line',{x1:65,x2:835,y1:y(data.initial),y2:y(data.initial),stroke:'#9fa89e','stroke-dasharray':'4 5'});
+ add('path',{d:path(h.curve),fill:'none',stroke:'#b28a35','stroke-width':2});
+ add('path',{d:path(t.curve),fill:'none',stroke:'#176c61','stroke-width':2.5});
 }
 data.scenarios.forEach((s,i)=>{const b=document.createElement('button');b.type='button';b.textContent=s.cost+'× costs';b.setAttribute('aria-pressed','false');b.addEventListener('click',()=>update(i));el('costs').append(b);});
 data.controls.forEach(c=>{const tr=document.createElement('tr');[c.id,c.state,c.orders,c.reasons.join(', ')||'None recorded'].forEach((v,i)=>{const td=document.createElement('td');td.textContent=v;if(i===1)td.className='state'+(c.state==='HALTED'?' halt':'');tr.append(td);});el('control-rows').append(tr);});
 el('empty-controls').hidden=data.controls.length!==0;
+const extras=data.extras||[];
+if(extras.length){el('suites').hidden=false;extras.forEach(item=>{const card=document.createElement('div');card.className='extra-card';const title=document.createElement('strong');title.textContent=item.title;const summary=document.createElement('span');summary.textContent=item.summary;card.append(title,summary);el('extra-grid').append(card);});}
 for(const [label,value] of Object.entries({...data.hashes,report_sha256:data.report_sha256})){if(value){const line=document.createElement('div');line.className='hash';line.textContent=label.replaceAll('_',' ')+': '+value;el('hashes').append(line);}}
 put('source',data.source);data.assumptions.forEach(a=>{const li=document.createElement('li');li.textContent=a;el('assumptions').append(li);});update(0);
 </script></body></html>'''

@@ -28,3 +28,13 @@ class DemoTests(unittest.TestCase):
             self.assertEqual(buy['status'], 'PROPOSED')
             self.assertEqual(buy['proposal']['side'], 'BUY')
             self.assertGreater(buy['proposal']['quantity'], 0)
+            self.assertEqual(summary['multi_asset_portfolio'], 'simulated')
+            self.assertEqual(summary['cpcv_diagnostics'], 'computed')
+            self.assertEqual(summary['economics_g0'], 'assessed')
+            self.assertEqual(summary['evidence_g3'], 'assessed')
+            self.assertEqual(summary['microstructure_g1_g2'], 'evaluated')
+            self.assertEqual(summary['execution_plan'], 'computed')
+            self.assertEqual(summary['broker_capture'], 'read_only_simulated')
+            for artifact in ('portfolio.json', 'cpcv.json', 'economics.json', 'evidence.json',
+                             'microstructure.json', 'execution.json', 'broker-capture.json'):
+                self.assertTrue((output / artifact).is_file(), artifact)

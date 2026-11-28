@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "symbol": "GLD",
+  "currency": "USD",
+  "kind": "synthetic",
+  "price_policy": "raw_unadjusted",
+  "corporate_actions": "complete_dividends_no_splits",
+  "splits_in_interval": false,
+  "review_note": "Synthetic GLD daily fixture.",
+  "sources": {
+    "prices": {
+      "name": "Synthetic multi-asset ETF fixture",
+      "reference": "examples/multi_asset deterministic wave",
+      "license_reference": "original synthetic fixture; no market data",
+      "retrieved_at": "2026-10-06T00:00:00Z"
+    },
+    "distributions": {
+      "name": "Synthetic multi-asset ETF fixture",
+      "reference": "examples/multi_asset deterministic wave",
+      "license_reference": "original synthetic fixture; no market data",
+      "retrieved_at": "2026-10-06T00:00:00Z"
+    },
+    "calendar": {
+      "name": "Synthetic multi-asset ETF fixture",
+      "reference": "examples/multi_asset deterministic wave",
+      "license_reference": "original synthetic fixture; no market data",
+      "retrieved_at": "2026-10-06T00:00:00Z"
+    }
+  }
+}

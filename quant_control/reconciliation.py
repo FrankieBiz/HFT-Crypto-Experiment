@@ -78,13 +78,13 @@ def accept_snapshot(state,event,config):
             return halt(state,'TERMINAL_STATUS_CONFLICT')
         trial=replace_order(trial,replace(order,status=status,cancel_sent=False,cancel_sent_ms=None,
                                         pending_terminal_quantity=None))
-    expected_cash=state.baseline_cash
-    expected_inventory=state.baseline_inventory
+    expected_cash = state.baseline_cash
+    expected_inventory = state.baseline_inventory
     for execution in executions:
-        if execution.broker_sequence>state.baseline_sequence:
-            signed=1 if execution.side=='BUY' else -1
-            expected_cash-=signed*execution.quantity*execution.price
-            expected_inventory+=signed*execution.quantity
+        if execution.broker_sequence > state.baseline_sequence:
+            signed = 1 if execution.side == 'BUY' else -1
+            expected_cash -= signed * execution.quantity * execution.price + execution.fees
+            expected_inventory += signed * execution.quantity
     cash=Decimal(account['cash'])
     inventory=values['positions']['data']['quantity']
     if expected_cash!=cash or expected_inventory!=inventory or trial.cash!=cash or trial.inventory!=inventory:

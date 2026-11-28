@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>HFT-IBKR · Quant Workbench &amp; Shadow Desk</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+<aside class="rail">
+  <a class="brand" href="#overview">
+    <span class="brand-mark" aria-hidden="true">↗</span>
+    <span>HFT-IBKR<small>Offline Quant &amp; Shadow Desk</small></span>
+  </a>
+  <nav aria-label="Workspace">
+    <button type="button" data-page="overview" class="selected">Overview</button>
+    <button type="button" data-page="setup">Setup <span id="setup-count"></span></button>
+    <button type="button" data-page="decisions">Decisions</button>
+    <button type="button" data-page="portfolio">Portfolio</button>
+    <button type="button" data-page="research">Research Lab</button>
+    <button type="button" data-page="microstructure">Micro &amp; Exec</button>
+    <button type="button" data-page="readiness">Broker &amp; Host</button>
+    <button type="button" data-page="activity">Activity <span id="activity-dot"></span></button>
+  </nav>
+  <div class="rail-foot">
+    <span class="mode-dot" aria-hidden="true"></span> Offline Shadow
+    <p>Proposals, offline models, and simulated holdings. No live orders.</p>
+    <small>Keep this terminal open.<br>Ctrl+C stops owned jobs.</small>
+  </div>
+</aside>
+<main>
+  <header class="topbar">
+    <div class="breadcrumb">Workspace <span aria-hidden="true">/</span> <strong id="page-name">Overview</strong></div>
+    <div class="refresh">
+      <span id="refreshed">Connecting…</span>
+      <button type="button" id="refresh" class="icon-button" aria-label="Refresh local state">↻</button>
+    </div>
+  </header>
+  <div id="notice" class="notice" role="alert" hidden></div>
+
+  <section id="overview" class="page">
+    <div class="page-title">
+      <div>
+        <h1>Trading desk &amp; research workbench.</h1>
+        <p>Frozen session proposals, verified local history, and deterministic offline simulations.</p>
+      </div>
+      <span class="tag">SPY · Daily &amp; Multi-Asset</span>
+    </div>
+    <div class="status-band">
+      <div>
+        <div class="status-line"><span id="runner-dot" class="status-dot"></span><h2 id="runner-title">Reading local state…</h2></div>
+        <p id="runner-description">The app starts no jobs until you choose an action.</p>
+        <small id="next-decision"></small>
+      </div>
+      <div class="runner-controls">
+        <button type="button" class="primary" data-action="runner">Start runner <span>↗</span></button>
+        <button type="button" data-action="stop">Stop</button>
+      </div>
+    </div>
+    <div class="metrics">
+      <div><span>Historical evidence</span><strong id="study-metric">—</strong><small id="feed-metric">Not yet checked</small></div>
+      <div><span>Latest decision</span><strong id="decision-metric">—</strong><small id="decision-date">No recorded decision</small></div>
+      <div><span>Last recorded NAV</span><strong id="nav-metric">—</strong><small id="nav-date">Simulated mark, not a live balance</small></div>
+      <div><span>Heartbeat</span><strong id="heartbeat-metric">—</strong><small id="heartbeat-date">Local runner health</small></div>
+    </div>
+    <div class="section-heading"><h2>Latest verified decision</h2><button type="button" class="text-button" data-go="decisions">See history →</button></div>
+    <div id="latest-decision" class="latest-panel"><p class="empty">No decisions yet. Finish Setup, or explore the offline Research &amp; Microstructure tabs.</p></div>
+    <div class="section-heading"><h2>Offline research &amp; control suites</h2><small>Runs locally inside the workbench; zero broker execution</small></div>
+    <div class="quick-grid">
+      <div class="quick-item"><strong>Single &amp; Multi-Asset Trend</strong><p>Hysteresis bands, confirmation filter, cash yield, inverse-vol allocation, CPCV/PBO/DSR.</p><button type="button" data-go="research">Open Research Lab →</button></div>
+      <div class="quick-item"><strong>G0–G3 &amp; Almgren–Chriss</strong><p>Break-even cost grids, L1 order-flow replay, 12-cell latency heatmap, optimal slicing &amp; A01–A14.</p><button type="button" data-go="microstructure">Open Micro &amp; Exec →</button></div>
+      <div class="quick-item"><strong>Read-Only Broker &amp; Host</strong><p>Allowlisted IBKR capture-sim proxy audit, method blocklists, and local preflight readiness.</p><button type="button" data-go="readiness">Inspect Readiness →</button></div>
+    </div>
+    <div class="note"><strong>One frozen decision per market session.</strong> The runner checks the completed study, waits for the market session and records a BUY, SELL, HOLD or BLOCKED proposal. It does not send orders or record fills automatically.</div>
+  </section>
+
+  <section id="setup" class="page" hidden>
+    <div class="page-title"><div><h1>Get ready to run.</h1><p>Your existing files are reused. Complete only the steps that need attention.</p></div><span class="tag">Local setup</span></div>
+    <ol class="setup-steps">
+      <li><div class="step-number">1</div><div class="step-content"><h2>Check this computer <span id="env-tag" class="tag"></span></h2><p id="env-info">Python and project tools.</p><button type="button" data-action="checks">Check local tools</button></div></li>
+      <li><div class="step-number">2</div><div class="step-content"><h2>Connect market data <span id="keys-tag" class="tag"></span></h2><p id="keys-info">Keys stay in the local Alpaca config file, outside this repository.</p><form id="keys-form" autocomplete="off"><div class="form-grid"><label>Alpaca API key<input name="key_id" type="password" autocomplete="off" maxlength="256" required placeholder="Enter key"></label><label>Alpaca secret key<input name="secret_key" type="password" autocomplete="off" maxlength="256" required placeholder="Enter secret"></label></div><button class="primary" type="submit">Save keys locally</button><small>Fields stay blank after saving. Existing keys are never displayed.</small></form></div></li>
+      <li><div class="step-number">3</div><div class="step-content"><h2>Verify historical evidence <span id="study-tag" class="tag"></span></h2><p id="study-info"></p><p class="muted">Running a study downloads historical Alpaca data and evaluates it. A completed qualified study is reused; rejected evidence is kept for review. A new study uses the project's default feed.</p><button type="button" data-action="study">Download data &amp; run study</button></div></li>
+      <li><div class="step-number">4</div><div class="step-content"><h2>Set up your simulated book <span id="book-tag" class="tag"></span></h2><p id="book-info"></p><form id="book-form"><label>Starting simulated cash (USD)<input name="cash" type="text" inputmode="decimal" placeholder="Choose an amount" required></label><button type="submit">Create simulated book</button></form><button type="button" class="text-button" data-go="portfolio">View portfolio →</button></div></li>
+      <li><div class="step-number">5</div><div class="step-content"><h2>Check the connection, then start</h2><p>This check contacts Alpaca for the market calendar after verifying your study. The runner may also use your existing notification configuration.</p><button type="button" data-action="setup_check">Check data connection</button><button type="button" class="primary" data-action="runner">Start runner ↗</button></div></li>
+    </ol>
+    <div id="strategy-evidence" hidden>
+      <div class="section-heading"><h2>Your verified strategy</h2><span class="tag">Frozen study</span></div>
+      <div class="note"><strong id="strategy-rule"></strong><p id="strategy-risk"></p><p id="strategy-costs"></p></div>
+      <div class="section-heading"><h2>Held-out results under higher costs</h2><small>Trend sleeve / matched buy-and-hold sleeve</small></div>
+      <div class="table-wrap"><table><thead><tr><th>Modeled costs</th><th>Trend return / drawdown</th><th>Buy-and-hold return / drawdown</th><th>Trend trades / rejected</th></tr></thead><tbody id="strategy-results"></tbody></table></div>
+      <p class="muted">Historical simulations remain unproven. Costs are assumptions, not calibrated fills.</p>
+    </div>
+  </section>
+
+  <section id="decisions" class="page" hidden>
+    <div class="page-title"><div><h1>Every decision, recorded.</h1><p>Integrity-verified shadow proposals. Select a row to inspect its recorded inputs and reasons.</p></div><span id="history-count" class="tag">0 decisions</span></div>
+    <div id="history-error" class="notice" hidden></div>
+    <div class="table-wrap"><table><thead><tr><th>Session</th><th>Decision</th><th>Proposed shares</th><th>Reference price</th><th>Recorded NAV</th><th>Signal / reason</th><th>Details</th></tr></thead><tbody id="history-body"></tbody></table></div>
+    <div id="history-empty" class="empty-state"><span>↗</span><h2>Your first decision will appear here.</h2><p>Finish setup and start the runner. Closed markets and waiting periods do not create trades.</p><button type="button" data-go="setup">Go to Setup</button></div>
+  </section>
+
+  <section id="portfolio" class="page" hidden>
+    <div class="page-title"><div><h1>Your simulated portfolio.</h1><p>Declared holdings and manually recorded fills. These are not broker balances.</p></div><span class="tag">SIM · USD</span></div>
+    <div id="portfolio-error" class="notice" hidden></div>
+    <div id="portfolio-empty" class="empty-state"><h2>Create your simulated book in Setup.</h2><p>Choose starting cash explicitly. Existing portfolios are never replaced.</p><button type="button" data-go="setup">Go to Setup</button></div>
+    <div id="portfolio-content" hidden>
+      <div class="metrics">
+        <div><span>Simulated cash</span><strong id="book-cash">—</strong><small>Includes unsettled sale proceeds</small></div>
+        <div><span>Settled cash</span><strong id="book-settled">—</strong><small>Available for simulated buys</small></div>
+        <div><span>SPY shares</span><strong id="book-shares">—</strong><small>Manually recorded holdings</small></div>
+        <div><span>Book peak NAV</span><strong id="book-peak">—</strong><small>Peak and risk halts are preserved</small></div>
+      </div>
+      <div class="section-heading"><h2>Recorded NAV</h2><small id="chart-caption">Daily marks from the verified ledger</small></div>
+      <div class="chart-panel"><svg id="nav-chart" viewBox="0 0 900 230" role="img" aria-label="Recorded simulated NAV by session"></svg><p id="chart-empty" class="empty">A chart appears after a valid NAV mark is recorded.</p></div>
+      <div class="portfolio-actions">
+        <div class="accounting-panel"><h2>Record a simulated fill</h2><p id="fill-description">Only the latest verified proposal can be recorded. Nothing is submitted to a broker.</p><form id="fill-form" hidden><input type="hidden" name="decision_id"><div class="form-grid"><label>Declared fill price (USD)<input name="price" type="text" inputmode="decimal" required></label><label>Declared fees (USD)<input name="fees" type="text" inputmode="decimal" required></label></div><button type="submit">Record this simulated fill</button></form></div>
+        <div class="accounting-panel"><h2>Book controls</h2><p>Confirm settlement only when the simulated sale proceeds have settled. New deposits and withdrawals are not supported.</p><button type="button" data-action="recover_accounting" hidden>Recover pending accounting</button><button type="button" data-action="settle_cash">Confirm cash settled</button><hr><p id="halt-description">Pause all proposals when the simulated book needs review.</p><button type="button" class="danger" data-action="set_halt">Halt all proposals</button></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="research" class="page" hidden>
+    <div class="page-title"><div><h1>Quantitative Research Lab.</h1><p>Offline synthetic simulations for adaptive trend filtering, CPCV/PBO/DSR diagnostics, and multi-asset T-bill portfolios.</p></div><span class="tag">Synthetic · Diagnostic Only</span></div>
+    <div class="portfolio-actions">
+      <div class="accounting-panel">
+        <h2>Single-asset adaptive trend &amp; CPCV</h2>
+        <p>Run `examples/synthetic_spy_daily.csv` with hysteresis band, multi-day confirm, rebalance cadence, and T-bill cash yield.</p>
+        <form id="single-research-form">
+          <div class="form-grid">
+            <label>SMA lookback<input name="lookback" type="number" min="2" max="250" value="50"></label>
+            <label>Band (bps)<input name="band_bps" type="number" min="0" max="1000" value="50"></label>
+            <label>Confirm days<input name="confirm_days" type="number" min="1" max="20" value="2"></label>
+            <label>Cadence<select name="cadence"><option value="daily">daily</option><option value="weekly_end">weekly_end</option><option value="monthly_end">monthly_end</option></select></label>
+            <label>Cash yield (annual bps)<input name="cash_yield_annual_bps" type="text" value="400"></label>
+          </div>
+          <button class="primary" type="submit">Run single-asset &amp; CPCV</button>
+        </form>
+      </div>
+      <div class="accounting-panel">
+        <h2>Multi-asset diversified portfolio</h2>
+        <p>SPY / TLT / GLD trend sleeves + SHV T-bill defensive allocation with drift bands and T+1 settlement.</p>
+        <form id="portfolio-research-form">
+          <div class="form-grid">
+            <label>Trend lookback<input name="lookback" type="number" min="2" max="80" value="20"></label>
+            <label>Band (bps)<input name="band_bps" type="number" min="0" max="1000" value="75"></label>
+            <label>Weighting<select name="weighting"><option value="inverse_volatility">inverse_volatility</option><option value="equal_weight">equal_weight</option></select></label>
+            <label>Cadence<select name="cadence"><option value="weekly_end" selected>weekly_end</option><option value="daily">daily</option><option value="monthly_end">monthly_end</option></select></label>
+            <label>Drift threshold (bps)<input name="rebalance_band_bps" type="number" min="0" max="2000" value="250"></label>
+            <label>Cash yield (bps)<input name="cash_yield_annual_bps" type="text" value="400"></label>
+          </div>
+          <button class="primary" type="submit">Run multi-asset simulation</button>
+        </form>
+      </div>
+    </div>
+    <div id="research-results" hidden>
+      <div class="metrics" id="research-metrics"></div>
+      <div class="section-heading"><h2 id="research-chart-title">Equity curve</h2><small id="research-chart-sub">Synthetic offline replay · strategy unproven</small></div>
+      <div class="chart-panel"><svg id="research-chart" viewBox="0 0 900 240" role="img" aria-label="Research equity curve"></svg></div>
+      <div class="section-heading"><h2>Diagnostics &amp; breakdown</h2><small id="research-table-sub"></small></div>
+      <div class="table-wrap"><table><thead id="research-thead"></thead><tbody id="research-tbody"></tbody></table></div>
+    </div>
+  </section>
+
+  <section id="microstructure" class="page" hidden>
+    <div class="page-title"><div><h1>Microstructure, Evidence &amp; Execution.</h1><p>G0 break-even fee model, G1/G2 causal order-flow replay with 12-cell latency heatmap, G3 bootstrap, Almgren–Chriss slicing, and A01–A14 controls.</p></div><span class="tag">G0–G3 · Control Replay</span></div>
+    <div class="wb-tabs" role="tablist" aria-label="Microstructure and execution tools">
+      <button type="button" class="wb-tab selected" data-tool="economics">G0 Economics</button>
+      <button type="button" class="wb-tab" data-tool="microstructure">G1/G2 Order-Flow &amp; 12-Cell</button>
+      <button type="button" class="wb-tab" data-tool="evidence">G3 Evidence Gate</button>
+      <button type="button" class="wb-tab" data-tool="execution">Almgren–Chriss &amp; A01–A14</button>
+    </div>
+
+    <div id="panel-economics" class="wb-panel">
+      <div class="accounting-panel">
+        <h2>G0 Fee &amp; Break-Even Sensitivity</h2>
+        <form id="economics-form" class="inline-form">
+          <label>Settled cash ($)<input name="settled_cash" type="text" value="10000"></label>
+          <label>Cash buffer ($)<input name="cash_buffer" type="text" value="500"></label>
+          <label>Max entry notional ($)<input name="max_entry_notional" type="text" value="5000"></label>
+          <label>Monthly data bill ($)<input name="monthly_recurring_cost" type="text" value="44"></label>
+          <button class="primary" type="submit">Evaluate G0 grid</button>
+        </form>
+      </div>
+      <div id="economics-out" class="wb-out" hidden>
+        <div class="table-wrap"><table><thead><tr><th>Scenario</th><th>Qty</th><th>Trips/day</th><th>Status</th><th>Turnover cap</th><th>Break-even (bps)</th><th>Daily net @$0 move</th></tr></thead><tbody id="economics-rows"></tbody></table></div>
+      </div>
+    </div>
+
+    <div id="panel-microstructure" class="wb-panel" hidden>
+      <div class="accounting-panel">
+        <h2>G1/G2 Causal Quote-Flow 6-Model &amp; 12-Cell Sensitivity</h2>
+        <form id="micro-form" class="inline-form">
+          <label>Entry latency (ms)<input name="l_entry_ms" type="number" min="0" max="5000" value="10"></label>
+          <label>Feed delay (ms)<input name="feed_delay_ms" type="number" min="0" max="5000" value="0"></label>
+          <label>Ridge L2 penalty<input name="l2_penalty" type="text" value="1.0"></label>
+          <button class="primary" type="submit">Run 6-model &amp; heatmap</button>
+        </form>
+      </div>
+      <div id="micro-out" class="wb-out" hidden>
+        <div class="metrics" id="micro-metrics"></div>
+        <div class="section-heading"><h2>12-Cell Execution Latency × Feed Delay Heatmap</h2><small>Net PnL before recurring costs ($)</small></div>
+        <div id="heatmap-grid" class="heatmap-grid"></div>
+        <div class="section-heading"><h2>6 Chronological Ridge Candidates (Validation)</h2></div>
+        <div class="table-wrap"><table><thead><tr><th>Candidate</th><th>Feature Set</th><th>Horizon (s)</th><th>Train Examples</th><th>Validation Mean Net ($)</th></tr></thead><tbody id="micro-rows"></tbody></table></div>
+      </div>
+    </div>
+
+    <div id="panel-evidence" class="wb-panel" hidden>
+      <div class="accounting-panel">
+        <h2>G3 30-Day Paired Block Bootstrap Assessment</h2>
+        <p>Evaluates `examples/evidence/synthetic.json` across primary, double_friction, tail_delay, and conservative_liquidity cohorts.</p>
+        <button type="button" id="run-evidence" class="primary">Run G3 bootstrap assessment</button>
+      </div>
+      <div id="evidence-out" class="wb-out" hidden>
+        <div class="metrics" id="evidence-metrics"></div>
+        <div class="table-wrap"><table><thead><tr><th>Scenario</th><th>Sessions</th><th>Gross PnL ($)</th><th>Variable + Recurring ($)</th><th>Net PnL ($)</th><th>Worst Day ($)</th></tr></thead><tbody id="evidence-rows"></tbody></table></div>
+      </div>
+    </div>
+
+    <div id="panel-execution" class="wb-panel" hidden>
+      <div class="accounting-panel">
+        <h2>Almgren–Chriss Trajectory &amp; Control State Audit</h2>
+        <form id="execution-form" class="inline-form">
+          <label>Shares<input name="total_shares" type="number" min="10" max="2000000" value="25000"></label>
+          <label>Horizon (s)<input name="horizon_seconds" type="number" min="60" max="23400" value="1800"></label>
+          <label>Slices<input name="intervals" type="number" min="2" max="60" value="12"></label>
+          <label>Risk aversion (λ)<input name="risk_aversion" type="text" value="0.0002"></label>
+          <button class="primary" type="submit">Compute trajectory &amp; A01–A14</button>
+        </form>
+      </div>
+      <div id="execution-out" class="wb-out" hidden>
+        <div class="metrics" id="execution-metrics"></div>
+        <div class="section-heading"><h2>Execution Slice Schedule</h2><small>Remaining shares &amp; per-slice allocation</small></div>
+        <div class="chart-panel"><svg id="exec-chart" viewBox="0 0 900 220" role="img" aria-label="Execution trajectory"></svg></div>
+        <div class="section-heading"><h2>Deterministic Control Scenarios (A01–A14)</h2></div>
+        <div class="table-wrap"><table><thead><tr><th>Scenario</th><th>Final Mode</th><th>Orders</th><th>Cash ($)</th><th>Shares</th><th>Reasons</th></tr></thead><tbody id="control-audit-rows"></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="readiness" class="page" hidden>
+    <div class="page-title"><div><h1>Read-Only Broker Capture &amp; Host Preflight.</h1><p>Strict transport allowlist audit, client-ID isolation, and local Python/OS/RAM/GPU inventory checks.</p></div><span class="tag">Read-Only · Trading Blocked</span></div>
+    <div class="accounting-panel">
+      <h2>Run Offline Readiness Inspection</h2>
+      <p>Exercises `quant_broker` fake read-only transport (`capture-sim`) and `quant_local` preflight (`--skip-cuda`) without network calls or credentials.</p>
+      <button type="button" id="run-readiness" class="primary">Run read-only audit &amp; preflight</button>
+    </div>
+    <div id="readiness-out" class="wb-out" hidden>
+      <div class="metrics" id="readiness-metrics"></div>
+      <div class="portfolio-actions">
+        <div class="accounting-panel"><h3>Allowlisted Proxy Methods</h3><ul id="allowed-methods" class="plain-list"></ul><h3>Explicitly Forbidden Order Methods</h3><ul id="forbidden-methods" class="plain-list"></ul></div>
+        <div class="accounting-panel"><h3>Local Host Preflight Checks</h3><div class="table-wrap"><table><thead><tr><th>Check</th><th>Status</th><th>Detail</th></tr></thead><tbody id="preflight-rows"></tbody></table></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="activity" class="page" hidden>
+    <div class="page-title"><div><h1>See what's happening.</h1><p>Recent app jobs and redacted output. Refreshing this page reads local files only.</p></div><span id="job-tag" class="tag">No active job</span></div>
+    <div id="job-list" class="job-list"></div>
+    <div class="section-heading"><h2>Job output</h2><small>Latest 150 lines · bounded output</small></div>
+    <pre id="job-output" class="log-panel">No jobs have run from this app yet.</pre>
+    <div class="note">Errors preserve the existing study, portfolio and ledger. Secrets are masked cleanly before logging.</div>
+  </section>
+
+  <footer>Local workspace <span>·</span> Strategy validation remains unproven <span>·</span> No broker execution</footer>
+</main>
+<dialog id="decision-dialog"><div class="dialog-header"><h2>Recorded decision</h2><button type="button" id="close-dialog" aria-label="Close decision details">×</button></div><pre id="decision-detail"></pre><p class="muted">A frozen shadow proposal, not an order or an automatic fill.</p></dialog>
+</body>
+</html>
