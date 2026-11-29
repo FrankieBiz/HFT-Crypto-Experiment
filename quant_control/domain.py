@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal
 
-from quant_research.serde import InputError, decimal_value, strict_keys, whole
+from quant_common.serde import InputError, decimal_value, strict_keys, whole
 
 
 def identifier(value, name):

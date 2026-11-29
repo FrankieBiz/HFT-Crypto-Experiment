@@ -7,8 +7,8 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from quant_research.__main__ import publish_report, source_identity
-from quant_research.serde import InputError, canonical_json, read_json_document, strict_keys
+from quant_common.artifacts import publish_report, source_identity
+from quant_common.serde import InputError, canonical_json, read_json_document, strict_keys
 from .domain import parse_event, validate_config
 from .journal import config_digest, replay_journal
 from .runtime import OfflineRuntime, replay
@@ -76,7 +76,7 @@ def main(argv=None):
                 'fixture_sha256':hashlib.sha256(content).hexdigest(),
                 'config':asdict(config),'config_sha256':config_digest(config),
                 'code':{'control':source_identity(package='quant_control'),
-                        'research':source_identity()},
+                        'shared':source_identity(package='quant_common')},
                 'final_state':state_report(state),'outputs':outputs}
         publish_report(args.output,canonical_json(report))
     except InputError as error:

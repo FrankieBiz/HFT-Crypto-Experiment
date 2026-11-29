@@ -8,7 +8,7 @@ from unittest.mock import patch
 from quant_control.domain import parse_event, validate_config
 from quant_control.journal import Journal, replay_journal
 from quant_control.runtime import OfflineRuntime, replay
-from quant_research.serde import InputError
+from quant_common.serde import InputError
 from test_control_domain import control_config, event_raw, intent_raw
 from test_control_engine import Harness
 
@@ -99,7 +99,7 @@ class ControlJournalTests(unittest.TestCase):
             self.assertEqual(journal.events,tuple(events[:2]))
 
     def test_durable_sync_requests_full_flush_and_falls_back_to_fsync(self):
-        from quant_research import serde
+        from quant_common import serde
         with patch.object(serde.fcntl,'F_FULLFSYNC',51,create=True), \
                 patch.object(serde.fcntl,'fcntl') as full, patch.object(serde.os,'fsync') as fsync:
             serde.durable_sync(7)

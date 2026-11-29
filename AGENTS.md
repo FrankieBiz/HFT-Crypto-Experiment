@@ -1,6 +1,6 @@
 # HFT Repository Guidance
 
-This repository contains offline ETF research/evaluation and order-control simulators plus an architecture plan; it has no broker execution system. Treat `docs/plans/optimize-quant-trading-system.md` as a historical proposal, not as verified technical, broker, legal, or financial guidance. Use the current delivery plan and dated research/design notes for implementation scope.
+This repository contains NVDA intraday research, read-only market observation, and synthetic order-control simulators. Use [the NVDA strategy plan](docs/plans/nvda-intraday-strategy.md) for current scope. The architecture proposal in Git history records historical ideas.
 
 Before implementing any part of the plan:
 

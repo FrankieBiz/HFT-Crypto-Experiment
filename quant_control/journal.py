@@ -11,7 +11,7 @@ import os
 from dataclasses import asdict
 from pathlib import Path
 
-from quant_research.serde import InputError, canonical_json, durable_sync, strict_keys
+from quant_common.serde import InputError, canonical_json, durable_sync, strict_keys
 from .domain import parse_event, validate_config
 
 SCHEMA = 1

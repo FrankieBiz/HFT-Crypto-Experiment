@@ -5,7 +5,7 @@ test:
 	$(PYTHON) -m unittest discover -s tests -v
 
 check: test
-	$(PYTHON) -m compileall -q quant_research quant_control quant_local quant_data quant_view quant_session scripts tests
+	$(PYTHON) -m compileall -q quant_intraday quant_common quant_control quant_local scripts tests
 	git diff --check
 
 build:

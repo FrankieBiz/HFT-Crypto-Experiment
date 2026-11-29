@@ -4,7 +4,7 @@ import json
 from dataclasses import asdict, dataclass
 from decimal import Decimal
 
-from quant_research.serde import InputError, canonical_json, fixed_decimal, whole
+from quant_common.serde import InputError, canonical_json, fixed_decimal, whole
 from .domain import Intent, money, time_value, validate_config
 
 

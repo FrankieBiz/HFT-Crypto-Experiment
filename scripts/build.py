@@ -10,30 +10,21 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 ROOT=Path(__file__).resolve().parents[1]
 ENTRY='''import sys
-if len(sys.argv)<2 or sys.argv[1] not in ('research','control','local','data','view','session'):
-    print('Usage: python3 quant-system.pyz {research|control|local|data|view|session} COMMAND [OPTIONS]',file=sys.stderr)
+from importlib import import_module
+
+commands = {'intraday': 'quant_intraday', 'control': 'quant_control', 'local': 'quant_local'}
+if len(sys.argv) < 2 or sys.argv[1] not in commands:
+    print('Usage: python3 quant-system.pyz {intraday|control|local} COMMAND [OPTIONS]', file=sys.stderr)
     sys.exit(2)
-command=sys.argv.pop(1)
-if command=='research':
-    from quant_research.__main__ import main
-elif command=='control':
-    from quant_control.__main__ import main
-elif command=='local':
-    from quant_local.__main__ import main
-elif command=='data':
-    from quant_data.__main__ import main
-elif command=='session':
-    from quant_session.__main__ import main
-else:
-    from quant_view.__main__ import main
-sys.exit(main())
+package = commands[sys.argv.pop(1)]
+sys.exit(import_module(package + '.__main__').main())
 '''
 
 
 def build(destination):
     # Only explicit source packages are included; no local data, journals or secrets.
     sources={'__main__.py':ENTRY.encode()}
-    for package in ('quant_research','quant_control','quant_local','quant_data','quant_view','quant_session'):
+    for package in ('quant_intraday', 'quant_common', 'quant_control', 'quant_local'):
         for path in sorted((ROOT/package).glob('*.py')):
             sources[f'{package}/{path.name}']=path.read_bytes()
     buffer=io.BytesIO()
@@ -55,7 +46,7 @@ def build(destination):
     finally:
         temporary.unlink(missing_ok=True)
     return {'artifact':str(destination),'sha256':hashlib.sha256(content).hexdigest(),
-            'source_files':len(sources),'runtime_dependencies':'Python standard library'}
+            'source_files':len(sources),'runtime_dependencies':{'offline':'Python standard library','live_capture':'websockets==15.0.1'}}
 
 
 if __name__=='__main__':

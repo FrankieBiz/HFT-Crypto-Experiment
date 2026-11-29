@@ -9,16 +9,16 @@ ROOT=Path(__file__).resolve().parents[1]
 
 
 class BuildTests(unittest.TestCase):
-    def test_shadow_session_command_is_available_outside_checkout(self):
+    def test_intraday_replay_command_is_available_outside_checkout(self):
         with tempfile.TemporaryDirectory() as folder:
-            archive = Path(folder) / 'shadow.pyz'
+            archive = Path(folder) / 'intraday.pyz'
             built = subprocess.run([sys.executable, str(ROOT / 'scripts/build.py'),
                                     '--output', str(archive)], capture_output=True, text=True)
             self.assertEqual(built.returncode, 0, built.stderr)
-            result = subprocess.run([sys.executable, str(archive), 'session', 'plan', '--help'],
+            result = subprocess.run([sys.executable, str(archive), 'intraday', 'replay', '--help'],
                                     cwd=folder, env={}, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
-            for flag in ('--bundle', '--schedule', '--snapshot', '--ledger', '--output'):
+            for flag in ('--manifest', '--output'):
                 self.assertIn(flag, result.stdout)
 
     def test_local_preflight_runs_from_archive_outside_checkout(self):
@@ -48,7 +48,7 @@ class BuildTests(unittest.TestCase):
                                    str(ROOT/'examples/control/A12.json'),'--output',str(output)],
                                   cwd=folder,env={},capture_output=True,text=True)
             self.assertEqual(result.returncode,0,result.stderr)
-            from quant_research.__main__ import source_identity
+            from quant_common.artifacts import source_identity
             report=json.loads(output.read_text())
-            self.assertEqual(report['code']['research'],source_identity())
+            self.assertEqual(report['code']['shared'],source_identity(package='quant_common'))
             self.assertEqual(report['code']['control'],source_identity(package='quant_control'))

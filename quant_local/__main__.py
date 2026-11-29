@@ -5,8 +5,8 @@ import os
 from pathlib import Path
 import sys
 
-from quant_research.__main__ import publish_report
-from quant_research.serde import InputError, canonical_json
+from quant_common.artifacts import publish_report
+from quant_common.serde import InputError, canonical_json
 from .preflight import assess, collect
 
 

@@ -14,7 +14,7 @@ state. The CLI emits simulated decisions and cancellation requests only.
 `unittest`, `argparse`, `hashlib`); no installed third-party or broker dependencies.
 Record the interpreter version used in the validation evidence.
 
-**Specification:** [Delivery plan, M1 contract](../../plans/quant-trading-delivery-plan.md).
+**Specification:** M1 contract in Git history.
 **Research:** [Broker assumption review](../../research/2026-10-04-broker-assumptions.md).
 The fixture events model documented behavior; they do not certify an API adapter.
 

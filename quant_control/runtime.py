@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from threading import Lock
 
-from quant_research.serde import InputError
+from quant_common.serde import InputError
 from .domain import Event, parse_event
 from .engine import EngineState, apply_event
 from .journal import Journal, _validated_config

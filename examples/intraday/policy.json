@@ -1,0 +1,8 @@
+{
+  "starting_cash": "1000",
+  "max_notional": "250",
+  "loss_limit": "10",
+  "tick": "0.01",
+  "fee_per_order": "0",
+  "overhead_per_day": "0"
+}

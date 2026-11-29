@@ -32,7 +32,7 @@ No account access, purchase, installation or broker contact occurred.
    Running ib_async with nest_asyncio beside it opens a second, independent IB session;
    it does not bridge to the Rust core.
 
-What survives is either already in the [authoritative plan](../plans/hft-edge-research-plan.md)
+What survives is either already in the archived HFT research plan in Git history
 or a small, cheap design note: best-level OFI as a lagged feature, headless Gateway,
 injected clocks, and broker-side GTD expiry and request pacing for a future adapter. The
 plan's ordering stands, and the evidence here shifts expectations toward **REJECT**
@@ -191,7 +191,7 @@ data purchases.
 **Decision:** the intraday order-flow branch is closed for this account. The project
 returns to daily and slower research, which fits a cash account and one manual
 order per day on Lite. It uses free Alpaca daily bars, dividends and the exchange
-calendar under the pre-registered [`spy-daily-v1`](../../studies/spy-daily-v1/PREREGISTRATION.md) study.
+calendar under the pre-registered SPY daily study in Git history study.
 
 ## What this means for the project
 

@@ -2,7 +2,7 @@ import unittest
 from decimal import Decimal
 
 from quant_control.domain import validate_config, parse_event, Intent
-from quant_research.serde import InputError
+from quant_common.serde import InputError
 
 
 def control_config(**updates):

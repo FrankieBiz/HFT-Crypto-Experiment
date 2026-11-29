@@ -3,7 +3,7 @@
 from dataclasses import replace
 from decimal import Decimal
 
-from quant_research.serde import fixed_decimal
+from quant_common.serde import fixed_decimal
 from .domain import Execution
 from .engine import apply_execution, halt, replace_order
 from .risk import Account
