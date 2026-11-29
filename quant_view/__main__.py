@@ -61,7 +61,7 @@ def _format_extras(paths):
             extras.append({
                 'title': label,
                 'summary': f"Splits={doc.get('split_count')} · PBO={doc.get('pbo')} · "
-                           f"DSR={dsr.get('deflated_sharpe_prob')} · Best=SMA-{dsr.get('best_candidate_lookback')}",
+                           f"DSR={dsr.get('dsr', dsr.get('deflated_sharpe_prob'))} · Best=SMA-{dsr.get('best_candidate_lookback')}",
             })
         elif label == 'G0 Economics':
             extras.append({

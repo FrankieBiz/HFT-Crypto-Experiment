@@ -1,6 +1,6 @@
 PYTHON ?= python3
 
-.PHONY: test check build demo app stress
+.PHONY: test check build demo app stress ic-study
 test:
 	$(PYTHON) -m unittest discover -s tests -v
 
@@ -10,6 +10,9 @@ check: test
 
 stress:
 	$(PYTHON) scripts/market_stress_suite.py --check
+
+ic-study:
+	$(PYTHON) scripts/quant_committee_study.py
 
 build:
 	$(PYTHON) scripts/build.py

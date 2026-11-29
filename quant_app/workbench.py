@@ -128,11 +128,32 @@ def _run_single_research(root, params):
     research = run_research(dataset, cfg, eval_start, band_bps=band_bps, confirm_days=confirm_days,
                             cadence=cadence, period_ends=period_ends, cash_yield_annual_bps=cash_yield)
 
-    protocol = parse_protocol(protocol_raw, dataset)
+    try:
+        protocol = parse_protocol(protocol_raw, dataset)
+    except InputError:
+        n = len(sessions)
+        cands = sorted({c for c in (20, 50, 100) if c < n // 4} | {min(lookback, max(2, n // 5))})
+        w0 = max(cands) + 1
+        d_end = max(w0 + 10, (n * 55) // 100)
+        v_start = d_end + 6
+        v_end = max(v_start + 10, (n * 78) // 100)
+        h_start = v_end + 6
+        h_end = n - 1
+        if h_start >= h_end:
+            raise
+        protocol = parse_protocol({
+            'schema_version': 1, 'protocol_id': 'workbench-dynamic',
+            'development_start': sessions[w0].isoformat(), 'development_end': sessions[d_end].isoformat(),
+            'validation_start': sessions[v_start].isoformat(), 'validation_end': sessions[v_end].isoformat(),
+            'holdout_start': sessions[h_start].isoformat(), 'holdout_end': sessions[h_end].isoformat(),
+            'embargo_sessions': 5, 'candidate_lookbacks': cands,
+            'selection_metric': 'validation_return_under_2x_cost',
+        }, dataset)
     code = source_identity()['source_sha256']
+    step = max(20, (len(sessions) - lookback) // 12)
     walk_forward = walk_forward_diagnostics(
         dataset, cfg, protocol, code,
-        train_min_sessions=40, step_sessions=20, block_size=10, bootstrap_samples=200,
+        train_min_sessions=max(40, len(sessions) // 8), step_sessions=step, block_size=10, bootstrap_samples=200,
     )
     cpcv = cpcv_evaluate(dataset, cfg, protocol, code, n_groups=5, k_test=2, purge_sessions=2)
     return {
@@ -223,11 +244,27 @@ def _run_microstructure(root, params):
         'feed_delay_ns': feed_delay_ms * 1_000_000,
         'max_quote_age_ns': 5 * ONE_SECOND_NS,
     }
+    uniq_sessions = tuple(sorted({e.session for e in events}))
+    if rel and (not set(raw['dev_sessions']).issubset(uniq_sessions)):
+        if len(uniq_sessions) < 3:
+            raise InputError('quote tape requires at least 3 distinct sessions')
+        n_val = max(1, len(uniq_sessions) // 4)
+        n_test = max(1, len(uniq_sessions) // 6)
+        n_dev = len(uniq_sessions) - n_val - n_test
+        if n_dev < 1:
+            raise InputError('insufficient sessions to split dev/val/test')
+        dev_s = uniq_sessions[:n_dev]
+        val_s = uniq_sessions[n_dev:n_dev + n_val]
+        test_s = uniq_sessions[n_dev + n_val:]
+    else:
+        dev_s = tuple(raw['dev_sessions'])
+        val_s = tuple(raw['val_sessions'])
+        test_s = tuple(raw['test_sessions'])
     report = evaluate_six_models(
         events,
-        dev_sessions=tuple(raw['dev_sessions']),
-        val_sessions=tuple(raw['val_sessions']),
-        test_sessions=tuple(raw['test_sessions']),
+        dev_sessions=dev_s,
+        val_sessions=val_s,
+        test_sessions=test_s,
         base_policy_params=policy_params,
         l2_penalty=l2_penalty,
         open_sealed_test=open_sealed,

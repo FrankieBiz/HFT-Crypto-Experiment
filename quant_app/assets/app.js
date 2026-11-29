@@ -339,7 +339,7 @@ function renderSingleResearch(res) {
   addMetric(mm, '1x Trend Return / Max DD', `${percent(t.total_return)}`, `Max DD: ${percent(t.maximum_drawdown)} (BH: ${percent(bh.total_return)})`);
   addMetric(mm, 'Trades & Cash Yield', `${t.trade_count} trades`, `Yield earned: ${money(t.cash_yield_earned || 0)}`);
   addMetric(mm, 'CPCV Overfit Prob (PBO)', percent(cpcv.pbo), `${cpcv.split_count} purged/embargoed folds`);
-  addMetric(mm, 'Deflated Sharpe (DSR)', `${numStr(cpcv.deflated_sharpe.deflated_sharpe_prob, 3)}`, `Best candidate SMA-${cpcv.deflated_sharpe.best_candidate_lookback}`);
+  addMetric(mm, 'Deflated Sharpe (DSR)', `${numStr(cpcv.deflated_sharpe.dsr ?? cpcv.deflated_sharpe.deflated_sharpe_prob, 3)}`, `Best candidate SMA-${cpcv.deflated_sharpe.best_candidate_lookback}`);
   text('research-chart-title', `Single-Asset SMA-${res.params.lookback} vs Buy & Hold`);
   drawDualCurve('research-chart', t.equity_curve, bh.equity_curve, 'Trend', 'Buy&Hold');
   text('research-table-sub', `Walk-forward folds (${wf.fold_count} expanding windows)`);
@@ -358,7 +358,7 @@ function renderSingleResearch(res) {
 
 function renderPortfolioResearch(res) {
   $('research-results').hidden = false;
-  const r = res.report, t = r.trend, bh = r.equal_buy_hold;
+  const s1 = res.report.scenarios[0], t = s1.portfolio, bh = s1.benchmark_equal_hold;
   const mm = $('research-metrics');
   mm.replaceChildren();
   addMetric(mm, 'Trend Portfolio Return', percent(t.total_return), `Max DD: ${percent(t.maximum_drawdown)}`);
@@ -373,7 +373,7 @@ function renderPortfolioResearch(res) {
   ['Bucket', 'Shares / Units', 'Status'].forEach(h => hrow.append(el('th', h)));
   $('research-thead').append(hrow);
   $('research-tbody').replaceChildren();
-  for (const [sym, sh] of Object.entries(t.final.shares)) {
+  for (const [sym, sh] of Object.entries(t.final.positions)) {
     const tr = el('tr');
     tr.append(el('td', sym), el('td', sh), el('td', sym === res.config.defensive_symbol ? 'Defensive T-bill sleeve' : 'Trend sleeve'));
     $('research-tbody').append(tr);
@@ -414,9 +414,9 @@ function renderMicrostructure(res) {
     const net = Number(cell.net_pnl_before_recurring);
     const box = el('div', undefined, 'heat-cell ' + (net > 0 ? 'pos' : net < 0 ? 'neg' : ''));
     box.append(
-      el('small', `Exec ${cell.exec_latency_ms}ms · Feed ${cell.feed_delay_ms}ms`),
+      el('small', `Exec ${cell.exec_delay_ms}ms · Feed ${cell.feed_delay_ms}ms`),
       el('strong', money(net)),
-      el('small', `${cell.completed_round_trips} trips · ${cell.order_attempts} orders`),
+      el('small', `${cell.round_trips} trips · ${cell.outcome_bounded ? 'bounded' : 'unbounded'}`),
     );
     grid.append(box);
   }

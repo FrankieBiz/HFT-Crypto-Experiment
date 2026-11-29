@@ -3,7 +3,7 @@
 > **Scope & Honest Disclosure (`AGENTS.md`):** Every regime and fault injection below uses deterministic **synthetic** data, zero external network calls (`external_network_calls: 0`), and `live_orders_enabled: false`. Summary percentages/dollars below are rounded to 2 decimal places from full-precision exact `Decimal` outputs stored in [`stress_results.json`](stress_results.json). These tests verify correctness, risk latches, cost accounting, fail-closed execution bounds, and overfitting firewalls in software; they **never** prove live trading profitability or production readiness.
 
 - **Assertions passed:** `22/22` (`all_assertions_passed: True`)
-- **Canonical proof digest (`summary_sha256`):** `e3ca6eefdcfe8a548a2684ce1a62b4f5f643d13ed0e713f775e779bbb60533d4`
+- **Canonical proof digest (`summary_sha256`):** `22430b924e82db0a3c20aff7e6f6b6e3f8d48848ff842185a08b5b75e25ed23e`
 - **Canonical JSON artifact:** [`stress_results.json`](stress_results.json)
 
 ## 1. Single-Asset ETF Trend vs. Buy-and-Hold (`quant_research`, 2x Cost Multiplier)
@@ -74,7 +74,7 @@
 
 ### Verified Package Digests (`quant_core.serde.source_identity`)
 
-- `quant_app`: `44a2983f507c09181f5ae8106e12c88b38aaccc9ca8bec13e9e55930cdd67d36`
+- `quant_app`: `2e6ae0867428e5695233ff145d7b54251baedf81b88222d2cfbca32912b92582`
 - `quant_broker`: `5fd3e296a5b19a1f94a38ab10f5115abd50fe2970f0cd1dae62b87c7be312769`
 - `quant_control`: `09aecdcddbce7f83a5863b26ecdbbce7049f6d637c3c80200a51d068847cf415`
 - `quant_core`: `dd898cfbdbae79c35d35a1bd570d30f1e85cfd78c74f1d1f193d92eebfaade59`
@@ -86,4 +86,4 @@
 - `quant_microstructure`: `4cb652b1f04745c7cd0a3734acf08c468376a77be342d1c4351eb33c24cf0b87`
 - `quant_research`: `45bfc57508903aad06e7dda1f0ccb87dbb6fcc97be9bcd1c56598ea5b359bd33`
 - `quant_session`: `06b7aaec9ebb9a3cbd54bf0704be84cc84afcc3537b28b575e994f59bc6196dc`
-- `quant_view`: `bce7e882692b8e3f2138989611a9f2dd5fbb528ae1e104d6cf5786d743953c7a`
+- `quant_view`: `da6dce1ee9e50406a5170a4cef00ff53541e6164c76fd7426ddd6c8053ac2bcd`
