@@ -71,8 +71,8 @@ times a year; most days the answer is HOLD.
 **Which N?** The study tests N = 100, 150 and 200. It picks the one with the highest
 return over 2021-01-11 to 2023-06-30 after doubling all costs; a tie goes to the
 smaller N. It freezes that choice, then tests it once on 2023-07-11 to 2026-10-02.
-The daily runner then uses the frozen N automatically. Until the study has run, it
-uses the original 200-day hypothesis.
+The daily runner uses the frozen N and starts shadow sessions only if the study
+verdict permits them.
 
 ## When it acts
 

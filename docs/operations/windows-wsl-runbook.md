@@ -211,7 +211,7 @@ mkdir -p ~/.config/hft-ibkr && chmod 700 ~/.config/hft-ibkr
 echo "NTFY_TOPIC=hft-ibkr-$(python3 -c 'import secrets; print(secrets.token_urlsafe(12))')" > ~/.config/hft-ibkr/notify.env
 chmod 600 ~/.config/hft-ibkr/notify.env
 cat ~/.config/hft-ibkr/notify.env          # your private channel name
-./scripts/run_daily.sh --check             # your phone should get "Setup check passed"
+./scripts/run_daily.sh --check             # check the terminal and any configured phone alerts
 ```
 
 To read the channel:

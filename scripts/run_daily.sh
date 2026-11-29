@@ -18,13 +18,17 @@ NOTIFY_ENV=${NOTIFY_ENV:-$HOME/.config/hft-ibkr/notify.env}
 NTFY_SERVER=${NTFY_SERVER:-https://ntfy.sh}
 MODE=${1:-}
 LOG=.research-output/shadow/run.log
+PORTFOLIO=${PORTFOLIO:-.research-output/shadow/portfolio.json}
+HOLDOUT=.research-output/spy-daily-v1/holdout.json
 mkdir -p .research-output/shadow
 
 notify() {  # notify TITLE MESSAGE
   printf '%s  [%s] %s\n' "$(date '+%F %T %Z')" "$1" "$2" | tee -a "$LOG"
   if [[ -n ${NTFY_TOPIC:-} ]]; then
-    curl -fsS -m 20 -H "Title: $1" --data-binary "$2" "$NTFY_SERVER/$NTFY_TOPIC" >/dev/null \
-      || printf '%s  (notification not delivered)\n' "$(date '+%F %T %Z')" >>"$LOG"
+    if ! curl -fsS -m 20 -H "Title: $1" --data-binary "$2" "$NTFY_SERVER/$NTFY_TOPIC" >/dev/null; then
+      printf '%s  (notification not delivered)\n' "$(date '+%F %T %Z')" >>"$LOG"
+      return 1
+    fi
   fi
 }
 
@@ -43,28 +47,40 @@ clock() {  # prints "<open|closed|after> <seconds to run> <seconds to next wake>
   "$PYTHON" -m quant_session market-clock 2>>"$LOG"
 }
 
+if [[ ! -f $PORTFOLIO ]]; then
+  echo "FAILED: create $PORTFOLIO from examples/shadow/portfolio.template.json." >&2
+  exit 2
+fi
+
 if [[ $MODE == --check ]]; then
   if ! read -r state run_in wake_in < <(clock); then
     echo "FAILED: could not read the Alpaca calendar; check keys and network (details in $LOG)." >&2
     exit 2
   fi
-  [[ -f .research-output/shadow/portfolio.json ]] || echo "Warning: create .research-output/shadow/portfolio.json (runbook step 6)." >&2
-  notify "HFT-IBKR check" "Setup check passed on $(hostname). Market today: $state; next run in $((run_in / 60)) min."
+  if ! notify "HFT-IBKR check" "Portfolio file and calendar available on $(hostname). Market today: $state; next run in $((run_in / 60)) min."; then
+    echo "FAILED: configured phone notification could not be delivered." >&2
+    exit 2
+  fi
+  echo "Setup check passed."
   exit 0
 fi
 
 notify "HFT-IBKR started" "Running on $(hostname). Checking the study, then waiting for the open."
-if [[ ! -f .research-output/spy-daily-v1/holdout.json ]]; then
-  if out=$(./scripts/run_study.sh 2>&1); then
-    notify "Study verdict" "$("$PYTHON" scripts/study_verdict.py --brief .research-output/spy-daily-v1/holdout.json)"
-  else
-    notify "Study FAILED" "$(tail -n 8 <<<"$out")"
-  fi
+if [[ ! -f $HOLDOUT ]] && ! out=$(./scripts/run_study.sh 2>&1); then
+  notify "Study FAILED" "$(tail -n 8 <<<"$out")"
+  exit 2
+fi
+if out=$("$PYTHON" scripts/study_verdict.py --brief --require-shadow "$HOLDOUT" 2>&1); then
+  notify "Study verdict" "$out"
+else
+  notify "Shadow session blocked" "$out"
+  exit 2
 fi
 
 while true; do
   if ! read -r state run_in wake_in < <(clock); then
     notify "Calendar check FAILED" "Will retry in 10 minutes. $(tail -n 3 "$LOG")"
+    [[ $MODE == --once ]] && exit 2
     sleep 600
     continue
   fi
@@ -78,6 +94,7 @@ while true; do
         notify "Today's decision" "$(tail -n 8 <<<"$out")"
       else
         notify "Daily run FAILED" "$(tail -n 8 <<<"$out")"
+        [[ $MODE == --once ]] && exit 2
       fi
       ;;
     closed) notify "Market closed today" "No session today; sleeping until tomorrow morning." ;;

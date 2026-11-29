@@ -58,6 +58,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('holdout', type=Path)
     parser.add_argument('--brief', action='store_true', help='one-line summary for notifications')
+    parser.add_argument('--require-shadow', action='store_true',
+                        help='exit 3 when the verdict declines a shadow period')
     args = parser.parse_args(argv)
     try:
         result = verdict(json.loads(args.holdout.read_text()))
@@ -65,7 +67,7 @@ def main(argv=None):
         print(f'verdict error: {error}', file=sys.stderr)
         return 2
     print(brief(result) if args.brief else json.dumps(result, indent=2))
-    return 0
+    return 3 if args.require_shadow and not result['proceed_to_shadow'] else 0
 
 
 if __name__ == '__main__':

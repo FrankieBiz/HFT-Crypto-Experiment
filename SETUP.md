@@ -121,16 +121,16 @@ Set `cash`, `settled_cash` and `peak_nav` to the amount you'd dedicate to the st
 ./scripts/run_daily.sh --check
 ```
 
-✅ Your phone or browser shows **"Setup check passed"**. If you see `FAILED`, the keys
-or network are wrong; see [Troubleshooting](#troubleshooting).
+✅ The terminal shows **"Setup check passed"**. If you configured notifications,
+confirm that the check message also reached your phone or browser.
 
 ```bash
 ./scripts/run_study.sh
 ```
 
 ✅ It takes about a minute and finishes with `"outcome": ...`, the verdict of the
-one-time pre-registered study. The study can only be released once, so a second run
-just reprints the verdict.
+one-time pre-registered study. A second run reprints the verdict. The daily runner
+requires `"proceed_to_shadow": true` before it starts a shadow session.
 
 ## 7. Keep the PC awake
 
