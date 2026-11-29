@@ -1,6 +1,6 @@
 {
   "all_assertions_passed": true,
-  "assertion_count": 22,
+  "assertion_count": 24,
   "assertions": [
     {
       "detail": "trend=0.51701029761874176, bh=0.51701029761874176",
@@ -20,6 +20,11 @@
     {
       "detail": "halted=True dd=0.1958922366387395941388996672 rej=166",
       "name": "flash_crash_bounded_solvency_and_caps",
+      "passed": true
+    },
+    {
+      "detail": "plain_dd=0.02358434365000362490405804295 vol_targeted_dd=0.005759870346047608922887047483",
+      "name": "causal_vol_targeting_de_risks_turbulent_entry",
       "passed": true
     },
     {
@@ -111,21 +116,26 @@
       "detail": "status=capture_complete leaked=False mismatch=['UNEXPECTED_OPEN_ORDERS', 'CASH_MISMATCH', 'SETTLED_CASH_MISMATCH', 'POSITION_MISMATCH']",
       "name": "broker_readonly_redaction_and_reconciliation",
       "passed": true
+    },
+    {
+      "detail": "reconciled=36/36, orders=3",
+      "name": "closed_loop_paper_oms_zero_mismatch_with_crash_drill",
+      "passed": true
     }
   ],
   "code_identities": {
-    "quant_app": "2e6ae0867428e5695233ff145d7b54251baedf81b88222d2cfbca32912b92582",
+    "quant_app": "521a3bcc8a0304a25ad89db55746e3c4e698c88489b2f8a5ffcaa23526f9a3f1",
     "quant_broker": "5fd3e296a5b19a1f94a38ab10f5115abd50fe2970f0cd1dae62b87c7be312769",
     "quant_control": "09aecdcddbce7f83a5863b26ecdbbce7049f6d637c3c80200a51d068847cf415",
     "quant_core": "dd898cfbdbae79c35d35a1bd570d30f1e85cfd78c74f1d1f193d92eebfaade59",
     "quant_data": "61493108ebcc45392d4a5a45e130419bc5c256e60dc7abdad24b1159032b279e",
     "quant_economics": "30346e8d2bf16a50f6b1f70319ff76e0ce3e7f64217a21647b5d777ce31217b1",
     "quant_evidence": "36a834f9a8aad502dcc84208df64cdc6e93ff68c54d4a594c1f110c60d822553",
-    "quant_execution": "cfadb8e75f862c9c7bfdfa10ae18124d335a0c21a050fdb71f7bb7ca4aeedcfe",
+    "quant_execution": "ed4cc29a7a7bb70a8833ad5870537e7d4ae5cb208d4aa39242d19e8fa5cec123",
     "quant_local": "5789104b78029ff63eac9527076a490fe0603c1ad96ff2b37e75371de23f9d71",
     "quant_microstructure": "4cb652b1f04745c7cd0a3734acf08c468376a77be342d1c4351eb33c24cf0b87",
-    "quant_research": "45bfc57508903aad06e7dda1f0ccb87dbb6fcc97be9bcd1c56598ea5b359bd33",
-    "quant_session": "06b7aaec9ebb9a3cbd54bf0704be84cc84afcc3537b28b575e994f59bc6196dc",
+    "quant_research": "b5b678dcbd394f38fe08ca78e384fbb1b78306491cfc07b4c5df269cff38350f",
+    "quant_session": "b190df9256c967f278e2931d303d354dbb87c9268700bad3079b656ea0f737b3",
     "quant_view": "da6dce1ee9e50406a5170a4cef00ff53541e6164c76fd7426ddd6c8053ac2bcd"
   },
   "execution_control_session_broker": {
@@ -142,6 +152,15 @@
         "POSITION_MISMATCH"
       ],
       "trading_readiness": "blocked"
+    },
+    "closed_loop_paper_oms": {
+      "calibrated_eta": "3.31343284",
+      "crash_restart_reconciled": true,
+      "executed_child_fills": 3,
+      "executed_parent_orders": 3,
+      "mismatch_count": 0,
+      "reconciled_sessions": 36,
+      "sessions_evaluated": 36
     },
     "control": {
       "crash_restart_mode": "RECONCILING",
@@ -257,7 +276,7 @@
       "SHV"
     ]
   },
-  "passed_count": 22,
+  "passed_count": 24,
   "schema_version": 1,
   "single_asset_regimes": {
     "bear_crisis": {
@@ -391,5 +410,5 @@
     }
   },
   "strategy_validation": "unproven",
-  "summary_sha256": "22430b924e82db0a3c20aff7e6f6b6e3f8d48848ff842185a08b5b75e25ed23e"
+  "summary_sha256": "530a73aef37f0c8d862b56fe8a8c707d9d575281ae07ad7d53b840b6c41acbcd"
 }

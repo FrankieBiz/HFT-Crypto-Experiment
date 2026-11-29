@@ -21,6 +21,7 @@ SCREENSHOTS = (
     '05_workbench_microstructure.png',
     '06_quant_view_static_report.png',
     '07_workbench_multi_asset.png',
+    '08_workbench_closed_loop_oms.png',
 )
 
 
@@ -54,7 +55,7 @@ class StressProofTests(unittest.TestCase):
 
         self.assertTrue(fresh['all_assertions_passed'])
         self.assertEqual(fresh['passed_count'], fresh['assertion_count'])
-        self.assertGreaterEqual(fresh['assertion_count'], 22)
+        self.assertGreaterEqual(fresh['assertion_count'], 24)
         self.assertFalse(fresh['live_orders_enabled'])
         self.assertEqual(fresh['external_network_calls'], 0)
         self.assertEqual(fresh['strategy_validation'], 'unproven')

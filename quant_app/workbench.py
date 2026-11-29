@@ -34,9 +34,10 @@ from quant_research.evaluation import parse_protocol
 from quant_research.portfolio import parse_portfolio_config, run_multi_asset_research
 from quant_research.robustness import cpcv_evaluate, walk_forward_diagnostics
 from quant_research.strategy import calendar_period_ends
+from quant_session.paper_loop import run_closed_loop_paper_session
 
 TOOLS = ('single_research', 'portfolio_research', 'economics', 'microstructure',
-         'evidence', 'execution', 'readiness')
+         'evidence', 'execution', 'paper_rehearse', 'readiness')
 
 
 def list_local_artifacts(root):
@@ -98,7 +99,7 @@ def _choice_param(params, key, allowed, default):
 
 def _run_single_research(root, params):
     _allowed_keys(params, ('lookback', 'band_bps', 'confirm_days', 'cadence',
-                           'cash_yield_annual_bps', 'bundle_relpath'),
+                           'cash_yield_annual_bps', 'target_vol_annual', 'bundle_relpath'),
                   'single_research params')
     cfg = parse_research_config(read_json(root / 'examples/research_config.json'))
     lookback = whole(params.get('lookback', cfg.lookback), 'lookback', minimum=2, maximum=250)
@@ -108,6 +109,10 @@ def _run_single_research(root, params):
     cash_yield = decimal_value(str(params.get('cash_yield_annual_bps', '0')), 'cash_yield_annual_bps')
     if cash_yield > Decimal('1500'):
         raise InputError('cash_yield_annual_bps exceeds 1500 bps cap')
+    raw_tvol = params.get('target_vol_annual')
+    target_vol = decimal_value(str(raw_tvol), 'target_vol_annual', positive=True) if raw_tvol not in (None, '') else None
+    if target_vol is not None and target_vol > Decimal('2.0'):
+        raise InputError('target_vol_annual exceeds 2.0 cap')
 
     rel = params.get('bundle_relpath')
     if rel:
@@ -126,7 +131,8 @@ def _run_single_research(root, params):
     period_ends = calendar_period_ends(sessions, cadence) if cadence != 'daily' else None
     eval_start = sessions[lookback]
     research = run_research(dataset, cfg, eval_start, band_bps=band_bps, confirm_days=confirm_days,
-                            cadence=cadence, period_ends=period_ends, cash_yield_annual_bps=cash_yield)
+                            cadence=cadence, period_ends=period_ends, cash_yield_annual_bps=cash_yield,
+                            target_vol_annual=target_vol)
 
     try:
         protocol = parse_protocol(protocol_raw, dataset)
@@ -177,7 +183,9 @@ def _run_portfolio_research(root, params):
     raw['band_bps'] = whole(params.get('band_bps', raw['band_bps']), 'band_bps', minimum=0, maximum=1000)
     raw['confirm_days'] = whole(params.get('confirm_days', raw['confirm_days']), 'confirm_days', minimum=1, maximum=20)
     raw['cadence'] = _choice_param(params, 'cadence', ('daily', 'weekly_end', 'monthly_end'), raw['cadence'])
-    raw['weighting'] = _choice_param(params, 'weighting', ('equal_weight', 'inverse_volatility'), raw['weighting'])
+    raw['weighting'] = _choice_param(params, 'weighting',
+                                      ('equal_weight', 'inverse_volatility', 'risk_parity_corr'),
+                                      raw['weighting'])
     raw['rebalance_band_bps'] = whole(params.get('rebalance_band_bps', raw['rebalance_band_bps']),
                                       'rebalance_band_bps', minimum=0, maximum=2000)
     cash_yield = decimal_value(str(params.get('cash_yield_annual_bps', raw['cash_yield_annual_bps'])),
@@ -362,6 +370,33 @@ def _run_readiness(root, params):
     }
 
 
+def _run_paper_rehearse(root, params):
+    _allowed_keys(params, ('bundle_relpath', 'lookback', 'session_count', 'drill_crash'), 'paper_rehearse params')
+    cfg = parse_research_config(read_json(root / 'examples/research_config.json'))
+    lookback = whole(params.get('lookback', min(50, cfg.lookback)), 'lookback', minimum=2, maximum=120)
+    session_count = whole(params.get('session_count', 15), 'session_count', minimum=5, maximum=45)
+    drill_crash = _bool_param(params, 'drill_crash', True)
+    rel = params.get('bundle_relpath')
+    if rel:
+        dataset = read_bundle(_safe_artifact_path(root, rel, suffix='.qdata'))
+    else:
+        dataset = load_dataset(root / 'examples/synthetic_spy_daily.csv',
+                               root / 'examples/synthetic_spy_manifest.json')
+    if len(dataset.bars) <= lookback + session_count:
+        raise InputError('insufficient bars for closed-loop paper rehearsal window')
+    cfg = replace(cfg, lookback=lookback, initial_cash=Decimal('100000.00'), max_order_notional=Decimal('100000.00'))
+    start_idx = max(lookback, len(dataset.bars) - session_count)
+    start_day = dataset.bars[start_idx].session
+    end_day = dataset.bars[-1].session
+    crash_day = dataset.bars[min(len(dataset.bars) - 2, start_idx + 2)].session if drill_crash else None
+    with tempfile.TemporaryDirectory(prefix='paper_wb_') as folder:
+        report = run_closed_loop_paper_session(
+            dataset, cfg, start_session=start_day, end_session=end_day,
+            workdir=Path(folder), crash_on_session=crash_day,
+        )
+    return {'tool': 'paper_rehearse', 'source': rel or 'examples/synthetic_spy_daily.csv', 'report': report}
+
+
 RUNNERS = {
     'single_research': _run_single_research,
     'portfolio_research': _run_portfolio_research,
@@ -369,6 +404,7 @@ RUNNERS = {
     'microstructure': _run_microstructure,
     'evidence': _run_evidence,
     'execution': _run_execution,
+    'paper_rehearse': _run_paper_rehearse,
     'readiness': _run_readiness,
 }
 

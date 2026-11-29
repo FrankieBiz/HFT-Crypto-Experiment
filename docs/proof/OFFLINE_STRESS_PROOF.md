@@ -2,8 +2,8 @@
 
 > **Scope & Honest Disclosure (`AGENTS.md`):** Every regime and fault injection below uses deterministic **synthetic** data, zero external network calls (`external_network_calls: 0`), and `live_orders_enabled: false`. Summary percentages/dollars below are rounded to 2 decimal places from full-precision exact `Decimal` outputs stored in [`stress_results.json`](stress_results.json). These tests verify correctness, risk latches, cost accounting, fail-closed execution bounds, and overfitting firewalls in software; they **never** prove live trading profitability or production readiness.
 
-- **Assertions passed:** `22/22` (`all_assertions_passed: True`)
-- **Canonical proof digest (`summary_sha256`):** `22430b924e82db0a3c20aff7e6f6b6e3f8d48848ff842185a08b5b75e25ed23e`
+- **Assertions passed:** `24/24` (`all_assertions_passed: True`)
+- **Canonical proof digest (`summary_sha256`):** `530a73aef37f0c8d862b56fe8a8c707d9d575281ae07ad7d53b840b6c41acbcd`
 - **Canonical JSON artifact:** [`stress_results.json`](stress_results.json)
 
 ## 1. Single-Asset ETF Trend vs. Buy-and-Hold (`quant_research`, 2x Cost Multiplier)
@@ -44,6 +44,7 @@
 - **Journal Crash Recovery:** Restart mode=`RECONCILING` -> premature reset blocked (`RECONCILIATION_REQUIRED`) -> coherent 4-part snapshot recovers `READY` (`inv=20`, cash=`$90000.00`).
 - **Durable Shadow Risk-Memory:** Day-1 `PROPOSED` sliced (`372` shares) -> Day-2 drawdown latch (`entry_halted=True`) -> Day-3 stale quote (`mark_valid=False`) preserves latch -> Day-4 process restart stays blocked (`['DRAWDOWN_LIMIT']`); Multi-Asset shadow ledger emitted `4` proposals.
 - **Read-Only Broker Capture & Reconciliation:** `placeOrder` blocked=`True`, `paper_capture_status=capture_complete`, `orders_enabled=False`, `trading_readiness=blocked`, raw account leaked=`False`, matched=`True`, mismatch detections=`['UNEXPECTED_OPEN_ORDERS', 'CASH_MISMATCH', 'SETTLED_CASH_MISMATCH', 'POSITION_MISMATCH']`.
+- **Closed-Loop Paper OMS Rehearsal:** `36/36` sessions reconciled with `$0.00` discrepancy (`mismatch_count=0`), `3` parent orders / `3` child fills, crash-restart recovered=`True`, empirical calibrated `eta_hat=3.31343284`.
 
 ## 5. Assertion Ledger & Package Source Identities
 
@@ -53,6 +54,7 @@
 | `bear_crisis_protects_drawdown` | PASS |
 | `sideways_chop_honest_whipsaw_and_overlay_filter` | PASS |
 | `flash_crash_bounded_solvency_and_caps` | PASS |
+| `causal_vol_targeting_de_risks_turbulent_entry` | PASS |
 | `cash_yield_earns_in_idle_cash_regime` | PASS |
 | `cpcv_wf_and_single_use_holdout` | PASS |
 | `study_recovery_and_readiness_verified` | PASS |
@@ -71,19 +73,20 @@
 | `session_halt_latch_across_stale_and_restart` | PASS |
 | `multi_asset_shadow_ledger_proposed` | PASS |
 | `broker_readonly_redaction_and_reconciliation` | PASS |
+| `closed_loop_paper_oms_zero_mismatch_with_crash_drill` | PASS |
 
 ### Verified Package Digests (`quant_core.serde.source_identity`)
 
-- `quant_app`: `2e6ae0867428e5695233ff145d7b54251baedf81b88222d2cfbca32912b92582`
+- `quant_app`: `521a3bcc8a0304a25ad89db55746e3c4e698c88489b2f8a5ffcaa23526f9a3f1`
 - `quant_broker`: `5fd3e296a5b19a1f94a38ab10f5115abd50fe2970f0cd1dae62b87c7be312769`
 - `quant_control`: `09aecdcddbce7f83a5863b26ecdbbce7049f6d637c3c80200a51d068847cf415`
 - `quant_core`: `dd898cfbdbae79c35d35a1bd570d30f1e85cfd78c74f1d1f193d92eebfaade59`
 - `quant_data`: `61493108ebcc45392d4a5a45e130419bc5c256e60dc7abdad24b1159032b279e`
 - `quant_economics`: `30346e8d2bf16a50f6b1f70319ff76e0ce3e7f64217a21647b5d777ce31217b1`
 - `quant_evidence`: `36a834f9a8aad502dcc84208df64cdc6e93ff68c54d4a594c1f110c60d822553`
-- `quant_execution`: `cfadb8e75f862c9c7bfdfa10ae18124d335a0c21a050fdb71f7bb7ca4aeedcfe`
+- `quant_execution`: `ed4cc29a7a7bb70a8833ad5870537e7d4ae5cb208d4aa39242d19e8fa5cec123`
 - `quant_local`: `5789104b78029ff63eac9527076a490fe0603c1ad96ff2b37e75371de23f9d71`
 - `quant_microstructure`: `4cb652b1f04745c7cd0a3734acf08c468376a77be342d1c4351eb33c24cf0b87`
-- `quant_research`: `45bfc57508903aad06e7dda1f0ccb87dbb6fcc97be9bcd1c56598ea5b359bd33`
-- `quant_session`: `06b7aaec9ebb9a3cbd54bf0704be84cc84afcc3537b28b575e994f59bc6196dc`
+- `quant_research`: `b5b678dcbd394f38fe08ca78e384fbb1b78306491cfc07b4c5df269cff38350f`
+- `quant_session`: `b190df9256c967f278e2931d303d354dbb87c9268700bad3079b656ea0f737b3`
 - `quant_view`: `da6dce1ee9e50406a5170a4cef00ff53541e6164c76fd7426ddd6c8053ac2bcd`

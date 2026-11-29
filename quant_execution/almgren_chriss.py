@@ -221,3 +221,80 @@ def slice_shadow_proposal(proposal, *, daily_volume, daily_volatility=Decimal('0
     plan['side'] = proposal['side']
     plan['scope'] = 'offline_shadow_slicing_guidance'
     return plan
+
+
+@fixed_decimal
+def calibrate_execution_model(executed_orders, *, daily_volatility=Decimal('0.015'), adv_shares=4_000_000):
+    """Estimate empirical slippage & temporary impact parameter eta_hat from completed order fills."""
+    if not isinstance(executed_orders, list) or not executed_orders:
+        raise InputError('nonempty executed_orders list required for calibration')
+    if type(daily_volatility) is not Decimal or not daily_volatility.is_finite() or daily_volatility <= 0:
+        raise InputError('daily_volatility must be positive finite Decimal')
+    whole(adv_shares, 'adv_shares', minimum=100, maximum=10**12)
+
+    samples = []
+    shortfalls_bps = []
+    slippage_bps_list = []
+    eta_hats = []
+    total_decided = 0
+    total_filled = 0
+    for idx, order in enumerate(executed_orders):
+        if not isinstance(order, dict):
+            raise InputError(f'executed_orders[{idx}] must be dict')
+        side = order.get('side')
+        arrival = decimal_value(str(order.get('arrival_price')), 'arrival_price', positive=True)
+        decision_sh = whole(order.get('decision_shares'), 'decision_shares')
+        horizon_s = whole(order.get('horizon_seconds', 1800), 'horizon_seconds', minimum=1, maximum=23400)
+        bench_raw = order.get('benchmark_close')
+        bench = decimal_value(str(bench_raw), 'benchmark_close', positive=True) if bench_raw is not None else None
+        shortfall = analyze_shortfall(
+            side=side, arrival_price=arrival, decision_shares=decision_sh,
+            fills=order.get('fills'), benchmark_close=bench,
+        )
+        filled = shortfall['filled_shares']
+        total_decided += decision_sh
+        total_filled += filled
+        is_bps = shortfall['total_implementation_shortfall_bps']
+        slip_dollars = shortfall['execution_slippage_dollars']
+        slip_per_sh = slip_dollars / Decimal(max(1, filled))
+        slip_bps = (slip_per_sh / arrival) * Decimal(10000)
+        rate = Decimal(filled) / Decimal(horizon_s)
+        eta_hat = max(Decimal(0), slip_per_sh / rate) if rate > 0 else Decimal(0)
+        shortfalls_bps.append(float(is_bps))
+        slippage_bps_list.append(float(slip_bps))
+        eta_hats.append(float(eta_hat))
+        samples.append({
+            'index': idx + 1,
+            'side': side,
+            'filled_shares': filled,
+            'decision_shares': decision_sh,
+            'implementation_shortfall_bps': str(round(shortfall['total_implementation_shortfall_bps'], 4)),
+            'execution_slippage_bps': str(round(slip_bps, 4)),
+            'empirical_eta': str(round(eta_hat, 8)),
+        })
+
+    n = len(samples)
+    mean_is = sum(shortfalls_bps) / n
+    mean_slip = sum(slippage_bps_list) / n
+    mean_eta = sum(eta_hats) / n
+    std_is = math.sqrt(sum((x - mean_is) ** 2 for x in shortfalls_bps) / max(1, n - 1)) if n > 1 else 0.0
+    sorted_eta = sorted(eta_hats)
+    median_eta = sorted_eta[n // 2] if n % 2 == 1 else 0.5 * (sorted_eta[n // 2 - 1] + sorted_eta[n // 2])
+    return {
+        'schema_version': 1,
+        'mode': 'offline_execution_calibration',
+        'sample_count': n,
+        'fill_rate': Decimal(str(round(total_filled / max(1, total_decided), 6))),
+        'mean_implementation_shortfall_bps': Decimal(str(round(mean_is, 4))),
+        'std_implementation_shortfall_bps': Decimal(str(round(std_is, 4))),
+        'mean_execution_slippage_bps': Decimal(str(round(mean_slip, 4))),
+        'calibrated_temporary_impact_eta': Decimal(str(round(max(1e-7, median_eta), 8))),
+        'mean_empirical_eta': Decimal(str(round(mean_eta, 8))),
+        'daily_volatility_assumption': daily_volatility,
+        'adv_shares_assumption': adv_shares,
+        'samples': samples,
+        'limitations': [
+            *LIMITATIONS,
+            'Empirical eta_hat reflects observed/synthetic fill sample only and does not extrapolate across illiquid regime shocks.',
+        ],
+    }

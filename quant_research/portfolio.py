@@ -69,8 +69,8 @@ def parse_portfolio_config(raw):
         raise InputError('defensive_symbol must be null or a ticker distinct from risk symbols')
     if raw['cadence'] not in ('daily', 'weekly_end', 'monthly_end'):
         raise InputError('cadence must be daily, weekly_end, or monthly_end')
-    if raw['weighting'] not in ('equal_weight', 'inverse_volatility'):
-        raise InputError('weighting must be equal_weight or inverse_volatility')
+    if raw['weighting'] not in ('equal_weight', 'inverse_volatility', 'risk_parity_corr'):
+        raise InputError('weighting must be equal_weight, inverse_volatility, or risk_parity_corr')
     strict_keys(raw['costs'], CostConfig.__dataclass_fields__, 'costs')
     costs = CostConfig(**{key: decimal_value(value, key) for key, value in raw['costs'].items()})
     if (costs.half_spread_bps + costs.slippage_bps + costs.impact_bps) * 5 >= 10000:
@@ -109,7 +109,46 @@ def parse_portfolio_config(raw):
     )
 
 
-def _target_weights(index, config, signals_map, vols_map):
+def _corr_load_penalties(datasets, active, index, lookback):
+    """Compute causal correlation load (>= 0.25) across active assets using bars strictly before `index`."""
+    if len(active) <= 1 or datasets is None:
+        return {sym: ONE for sym in active}
+    start_k = max(1, index - lookback)
+    ret_map = {}
+    for sym in active:
+        bars = datasets[sym].bars
+        ret_map[sym] = [
+            float((bars[k].close + bars[k].dividend) / bars[k - 1].close - ONE)
+            for k in range(start_k, index)
+        ]
+    n = min(len(v) for v in ret_map.values())
+    if n < 5:
+        return {sym: ONE for sym in active}
+    means = {sym: sum(ret_map[sym][-n:]) / n for sym in active}
+    stds = {}
+    for sym in active:
+        xs = ret_map[sym][-n:]
+        m = means[sym]
+        var = sum((x - m) ** 2 for x in xs)
+        stds[sym] = var ** 0.5
+    loads = {}
+    for sym_i in active:
+        total_pos_corr = 0.0
+        for sym_j in active:
+            if sym_i == sym_j:
+                total_pos_corr += 1.0
+            elif stds[sym_i] > 0.0 and stds[sym_j] > 0.0:
+                xi = ret_map[sym_i][-n:]
+                xj = ret_map[sym_j][-n:]
+                cov = sum((a - means[sym_i]) * (b - means[sym_j]) for a, b in zip(xi, xj))
+                corr = cov / (stds[sym_i] * stds[sym_j])
+                total_pos_corr += max(0.0, corr)
+        avg_load = max(0.25, total_pos_corr / len(active))
+        loads[sym_i] = Decimal(str(round(avg_load, 6)))
+    return loads
+
+
+def _target_weights(index, config, signals_map, vols_map, datasets=None):
     """Compute causal prior-close target weights across active risk assets + defensive sleeve."""
     active = [sym for sym in config.symbols if signals_map[sym][index - 1] == TrendSignal.LONG]
     weights = {sym: ZERO for sym in config.symbols}
@@ -120,12 +159,17 @@ def _target_weights(index, config, signals_map, vols_map):
             raw_w = {sym: ONE / Decimal(len(config.symbols)) for sym in active}
         else:
             inv_vols = {}
+            corr_loads = (
+                _corr_load_penalties(datasets, active, index, config.vol_lookback)
+                if config.weighting == 'risk_parity_corr' else {sym: ONE for sym in config.symbols}
+            )
             for sym in config.symbols:
                 vol = vols_map[sym][index - 1]
+                penalty = corr_loads.get(sym, ONE)
                 if vol is None or vol <= ZERO:
-                    inv_vols[sym] = ONE
+                    inv_vols[sym] = ONE / penalty
                 else:
-                    inv_vols[sym] = ONE / vol
+                    inv_vols[sym] = (ONE / vol) / penalty
             total_inv = sum(inv_vols.values(), ZERO)
             raw_w = {sym: (inv_vols[sym] / total_inv) if total_inv > 0 else ZERO for sym in active}
         gross = ZERO
@@ -222,7 +266,7 @@ def simulate_portfolio(datasets, config, evaluation_start, *, strategy='trend', 
         drawdown = drawdown.mark(open_nav, config.max_drawdown)
 
         if strategy == 'trend':
-            targets = _target_weights(index, config, signals_map, vols_map)
+            targets = _target_weights(index, config, signals_map, vols_map, datasets=datasets)
         else:
             eq_w = config.target_gross_fraction / Decimal(len(config.symbols))
             targets = {sym: min(eq_w, config.max_asset_fraction) for sym in config.symbols}

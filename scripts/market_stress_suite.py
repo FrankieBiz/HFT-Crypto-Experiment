@@ -55,6 +55,7 @@ from quant_research.portfolio import parse_portfolio_config, run_multi_asset_res
 from quant_research.robustness import cpcv_evaluate, walk_forward_diagnostics
 from quant_session.inputs import parse_schedule, parse_snapshot
 from quant_session.ledger import DecisionLedger
+from quant_session.paper_loop import run_closed_loop_paper_session
 from quant_session.portfolio_planner import MultiAssetLedger, parse_portfolio_snapshot
 from quant_session.readiness import verify_readiness
 from quant_session.study_recovery import recover_study
@@ -284,6 +285,16 @@ def _run_single_asset_suite(workdir, assertions):
            fl_s2['trend']['final']['cash'] >= 0 and fl_s2['trend']['final']['shares'] == 0
            and fl_s2['trend']['halted'] is True and fl_s2['trend']['rejection_count'] > 0,
            f"halted={fl_s2['trend']['halted']} dd={fl_s2['trend']['maximum_drawdown']} rej={fl_s2['trend']['rejection_count']}")
+
+    # Volatility targeting stress check: high pre-entry realized vol throttles exposure before downturn
+    vt_steps = [((-320 if i % 2 == 0 else 335) if 15 <= i < 40 else (20 if i < 65 else -120), 2_800_000) for i in range(90)]
+    _, vt_ds, vt_sess = _build_single_bundle(workdir, 'vol_target_throttle', vt_steps, with_div=False)
+    vt_cfg = _base_research_config(lookback=20, max_drawdown='0.35')
+    vt_plain = next(s['trend'] for s in run_research(vt_ds, vt_cfg, vt_sess[42])['scenarios'] if s['cost_multiplier'] == 2)
+    vt_scaled = next(s['trend'] for s in run_research(vt_ds, vt_cfg, vt_sess[42], target_vol_annual=Decimal('0.12'), vol_lookback=20)['scenarios'] if s['cost_multiplier'] == 2)
+    _check(assertions, 'causal_vol_targeting_de_risks_turbulent_entry',
+           vt_scaled['target_vol_annual'] == Decimal('0.12') and vt_scaled['maximum_drawdown'] < vt_plain['maximum_drawdown'],
+           f"plain_dd={vt_plain['maximum_drawdown']} vol_targeted_dd={vt_scaled['maximum_drawdown']}")
 
     # Regime 5: Rising rate chop (idle cash yield 0 bps vs 400 bps in cash-heavy drawdown/downtrend)
     rate_steps = [(6 if i < 65 else (-18 if i < 200 else 12), 2_500_000) for i in range(320)]
@@ -1164,6 +1175,24 @@ def _run_execution_control_session_broker_suite(workdir, assertions):
            and {'UNEXPECTED_OPEN_ORDERS', 'CASH_MISMATCH', 'SETTLED_CASH_MISMATCH', 'POSITION_MISMATCH'}.issubset(mismatch_codes),
            f"status={paper_obs['status']} leaked={raw_account_leaked} mismatch={mismatch_codes}")
 
+    # 5. End-to-End Closed-Loop Paper OMS Rehearsal (DecisionLedger -> AC -> OfflineRuntime crash drill -> T+1 -> Broker Reconcile)
+    loop_steps = [(18 if i < 38 else (-95 if i < 48 else 65), 3_000_000) for i in range(65)]
+    _, loop_ds, loop_days = _build_single_bundle(workdir, 'closed_loop_oms', loop_steps, start_day=date(2026, 5, 1), with_div=False)
+    loop_cfg = _base_research_config(lookback=20, max_drawdown='0.35', initial_cash='100000.00')
+    paper_loop_rep = run_closed_loop_paper_session(
+        loop_ds, loop_cfg, start_session=loop_days[25], end_session=loop_days[60],
+        workdir=workdir / 'closed_loop_work', crash_on_session=loop_days[25],
+    )
+    _check(assertions, 'closed_loop_paper_oms_zero_mismatch_with_crash_drill',
+           paper_loop_rep['sessions_evaluated'] == 36
+           and paper_loop_rep['reconciled_sessions'] == 36
+           and paper_loop_rep['mismatch_count'] == 0
+           and paper_loop_rep['crash_restart_reconciled'] is True
+           and paper_loop_rep['executed_parent_orders'] >= 2
+           and paper_loop_rep['orders_enabled'] is False
+           and paper_loop_rep['execution_calibration'] is not None,
+           f"reconciled={paper_loop_rep['reconciled_sessions']}/{paper_loop_rep['sessions_evaluated']}, orders={paper_loop_rep['executed_parent_orders']}")
+
     return {
         'execution': {
             'twap_slices': twap_slices,
@@ -1201,6 +1230,15 @@ def _run_execution_control_session_broker_suite(workdir, assertions):
             'raw_account_id_leaked': raw_account_leaked,
             'reconcile_match': rec_match['matched'],
             'reconcile_mismatch_codes': mismatch_codes,
+        },
+        'closed_loop_paper_oms': {
+            'sessions_evaluated': paper_loop_rep['sessions_evaluated'],
+            'reconciled_sessions': paper_loop_rep['reconciled_sessions'],
+            'mismatch_count': paper_loop_rep['mismatch_count'],
+            'executed_parent_orders': paper_loop_rep['executed_parent_orders'],
+            'executed_child_fills': paper_loop_rep['executed_child_fills'],
+            'crash_restart_reconciled': paper_loop_rep['crash_restart_reconciled'],
+            'calibrated_eta': str(paper_loop_rep['execution_calibration']['calibrated_temporary_impact_eta']),
         },
     }
 
@@ -1312,6 +1350,7 @@ def render_markdown_proof(results):
         f"- **Journal Crash Recovery:** Restart mode=`{ec['control']['crash_restart_mode']}` -> premature reset blocked (`{ec['control']['premature_reset_blocked_reason']}`) -> coherent 4-part snapshot recovers `{ec['control']['recovered_mode']}` (`inv={ec['control']['recovered_inventory']}`, cash=`${ec['control']['recovered_cash']}`).",
         f"- **Durable Shadow Risk-Memory:** Day-1 `{ec['session']['day1_status']}` sliced (`{ec['session']['day1_sliced_shares']}` shares) -> Day-2 drawdown latch (`entry_halted={ec['session']['day2_entry_halted']}`) -> Day-3 stale quote (`mark_valid={ec['session']['day3_stale_mark_valid']}`) preserves latch -> Day-4 process restart stays blocked (`{ec['session']['day4_restart_blockers']}`); Multi-Asset shadow ledger emitted `{ec['session']['multi_asset_proposal_count']}` proposals.",
         f"- **Read-Only Broker Capture & Reconciliation:** `placeOrder` blocked=`{ec['broker']['forbidden_place_order_blocked']}`, `paper_capture_status={ec['broker']['paper_capture_status']}`, `orders_enabled={ec['broker']['orders_enabled']}`, `trading_readiness={ec['broker']['trading_readiness']}`, raw account leaked=`{ec['broker']['raw_account_id_leaked']}`, matched=`{ec['broker']['reconcile_match']}`, mismatch detections=`{ec['broker']['reconcile_mismatch_codes']}`.",
+        f"- **Closed-Loop Paper OMS Rehearsal:** `{ec['closed_loop_paper_oms']['reconciled_sessions']}/{ec['closed_loop_paper_oms']['sessions_evaluated']}` sessions reconciled with `$0.00` discrepancy (`mismatch_count={ec['closed_loop_paper_oms']['mismatch_count']}`), `{ec['closed_loop_paper_oms']['executed_parent_orders']}` parent orders / `{ec['closed_loop_paper_oms']['executed_child_fills']}` child fills, crash-restart recovered=`{ec['closed_loop_paper_oms']['crash_restart_reconciled']}`, empirical calibrated `eta_hat={ec['closed_loop_paper_oms']['calibrated_eta']}`.",
         '',
         '## 5. Assertion Ledger & Package Source Identities',
         '',

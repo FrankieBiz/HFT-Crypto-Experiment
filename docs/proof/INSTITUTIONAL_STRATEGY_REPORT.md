@@ -23,6 +23,7 @@ This memorandum evaluates the complete `HFT-IBKR` quantitative stack across inst
 | **Cross-Asset Portfolio (5Y)** | `SPY` + `TLT` + `GLD` + defensive `SHV` (`1,200` sessions, T+1) | Inverse-vol allocation delivers `6.80%` CAGR, `1.49` Sharpe, `4.25%` Max DD (`235d` UW) vs Equal-Hold `5.19%` CAGR, `0.86` Sharpe, `15.48%` Max DD (`623d` UW). | **Pass (Synthetic)** |
 | **G1 / G2 · Intraday Microstructure** | 6-model Ridge (`1s/10s/60s` × `A/B`) + 12-cell latency matrix + noise stress | Selects `A_10s` (`$40.00/d` sealed net); edge collapses `-55%` to `$18.00/d` at `1000ms` latency; pure noise and `$0.14` wide spreads are rejected (`family_rejected=True`). | **Pass (Synthetic)** |
 | **G3 · Execution, Control & Custody** | Almgren–Chriss, `A01–A14`, SQLite crash latches, Read-Only IBKR capture | `OUTBOUND_RATE_CAP`, `ORDER_EFFICIENCY_BREACH`, GTD expiry, `RECONCILIATION_REQUIRED` crash recovery, latched halt memory, and mismatched broker balance rejection all enforced fail-closed. | **Verified Offline** |
+| **Closed-Loop Paper OMS & Sizing** | `DecisionLedger` -> Almgren–Chriss -> `OfflineRuntime` -> T+1 -> Broker -> `eta_hat`; Vol-Targeting & `risk_parity_corr` | `36/36` stress sessions (incl. mid-order crash drill) & `25/25` workbench sessions reconcile with `0` mismatches (`$102,377.78` NAV, `7.71 bps` IS, `eta_hat=0.17923186`). | **Verified Offline** |
 
 ---
 
@@ -115,11 +116,20 @@ An honest risk committee rejects cherry-picked single-parameter equity curves. R
 - **Almgren–Chriss (`25,000` shares over `30m`, ADV `4M`):** Raising risk aversion from TWAP (`lambda=0.0`) to urgent (`lambda=0.001`) cuts trajectory shortfall standard deviation from **`$26,240.00`** to **`$19.53`** at an incremental expected impact premium of `$346.46` (`10.06 -> 10.33 bps`).
 
 ### 5.3 Order Control (`quant_control`), Durable Risk Memory (`quant_session`) & Read-Only Broker Governance (`quant_broker`)
-Verified across `22/22` stress assertions in [`market_stress_suite.py`](../../scripts/market_stress_suite.py) and `265` unit tests (`make check`):
+Verified across `24/24` stress assertions in [`market_stress_suite.py`](../../scripts/market_stress_suite.py) and the full offline `unittest` suite (`make check`):
 - **IBKR Pacing & Efficiency Guards:** Enforces `OUTBOUND_RATE_CAP` (`cancel_reserve_count` preserved), `ORDER_EFFICIENCY_BREACH` (OTR cap), GTD expiry cancellation (`GTD_EXPIRED`) without premature cash un-reservation, and immediate `HALTED` transition on `market_data_farm_disconnect`.
 - **Crash-Restart Coherent Reconciliation:** Reloading an unfinished journal forces `RECONCILING` + `UNKNOWN_OUTCOME` on resting orders and blocks `reset` (`RECONCILIATION_REQUIRED`) until 4 coherent snapshots restore matching cash & inventory.
 - **Persistent Drawdown Latch:** `DecisionLedger` preserves `entry_halted=True` across invalid `STALE_QUOTE` sessions (`mark_valid=False`) and fresh process restarts (`DRAWDOWN_LIMIT`), while never blocking position exits.
 - **Read-Only Broker Isolation:** `ReadOnlyTransportProxy` raises `InputError` on `placeOrder`, `capture-paper` forces `orders_enabled=false` & `trading_readiness='blocked'` with RAM-only `PAPER_PRIMARY` aliasing, and `reconcile_shadow_against_broker` traps open orders, cash drift, and position mismatches.
+
+### 5.4 Closed-Loop Offline Paper OMS, Exposure Sizing & Empirical Impact Calibration
+
+![Live Operator Workbench Closed-Loop Paper OMS Reconciliation](screenshots/08_workbench_closed_loop_oms.png)
+
+- **Closed-Loop End-to-End Parity (`quant_session.paper_loop`):** Chains `DecisionLedger` -> Almgren–Chriss parent slicing (`slice_shadow_proposal`) -> deterministic `OfflineRuntime` child order simulation (with optional crash-restart `RECONCILING` recovery) -> `T+1` cash settlement tracking -> read-only broker capture & state reconciliation -> empirical shortfall calibration (`calibrate_execution_model`).
+  - **Stress Drill (`stress_results.json`):** Reconciles **`36/36`** sessions with **`0`** mismatches (`$0.00` cash and position drift), **`3`** parent orders / **`3`** child fills, **`crash_restart_reconciled=True`**, and calibrated **`eta_hat=3.31343284`**.
+  - **Live Workbench Run (`08_workbench_closed_loop_oms.png`, `examples/synthetic_spy_daily.csv`):** Reconciles **`25/25`** sessions with **`0`** mismatches (`Orders: FALSE`, `1` parent / `3` child fills, **`7.71 bps`** empirical implementation shortfall, **`eta_hat=0.17923186`**, closing NAV **`$102,377.78`**, settled cash `$19,986.18`, `703` shares, `$12.42` fees, `$49.21` slippage). Note: `Crash drill reconciled: false` on that default UI run solely because no signal transition occurred on the default `start_idx + 2` drill day; forced mid-order crash recovery is exercised on `days[25]` in the automated stress suite and `tests/test_institutional_upgrades.py`.
+- **Causal Exposure & Correlation Sizing Extensions:** Added optional causal inverse-volatility scaling (`vol_target_fractions` / `target_vol_annual`, verified de-risking turbulent market entries in `OFFLINE_STRESS_PROOF.md`) and pairwise correlation-penalized risk parity (`risk_parity_corr` in `quant_research.portfolio`) while keeping frozen single-hypothesis protocol baselines unchanged.
 
 ---
 

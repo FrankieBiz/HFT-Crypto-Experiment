@@ -170,6 +170,7 @@ function syncArtifactSelectors(artifacts) {
     if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
   };
   populate('bundle-select', artifacts.bundles, 'examples/synthetic_spy_daily.csv (synthetic)');
+  populate('paper-bundle-select', artifacts.bundles, 'examples/synthetic_spy_daily.csv (synthetic)');
   populate('universe-select', artifacts.universes, 'examples/multi_asset (synthetic)');
   populate('tape-select', artifacts.tapes, 'examples/microstructure/quote_tape.csv');
 }
@@ -603,6 +604,7 @@ $('single-research-form').addEventListener('submit', ev => {
     confirm_days: Number(f.get('confirm_days')), cadence: String(f.get('cadence')),
     cash_yield_annual_bps: String(f.get('cash_yield_annual_bps')),
   };
+  if (f.get('target_vol_annual')) params.target_vol_annual = String(f.get('target_vol_annual'));
   if (f.get('bundle_relpath')) params.bundle_relpath = String(f.get('bundle_relpath'));
   runWorkbench('single_research', params, renderSingleResearch);
 });
@@ -647,6 +649,39 @@ $('execution-form').addEventListener('submit', ev => {
     intervals: Number(f.get('intervals')), risk_aversion: String(f.get('risk_aversion')),
   }, renderExecution);
 });
+
+$('paper-form').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const f = new FormData(ev.currentTarget);
+  const params = { lookback: Number(f.get('lookback')), session_count: Number(f.get('session_count')), drill_crash: true };
+  if (f.get('bundle_relpath')) params.bundle_relpath = String(f.get('bundle_relpath'));
+  runWorkbench('paper_rehearse', params, renderPaperRehearse);
+});
+
+function renderPaperRehearse(res) {
+  $('paper-out').hidden = false;
+  const r = res.report, cal = r.execution_calibration;
+  const mm = $('paper-metrics');
+  mm.replaceChildren();
+  addMetric(mm, 'Broker Parity / Mismatches', `${r.reconciled_sessions}/${r.sessions_evaluated} matched`, `Mismatches: ${r.mismatch_count} · Orders: FALSE`);
+  addMetric(mm, 'Parent Orders / Child Fills', `${r.executed_parent_orders} / ${r.executed_child_fills}`, `Crash drill reconciled: ${r.crash_restart_reconciled}`);
+  addMetric(mm, 'Empirical Shortfall / η̂', cal ? `${numStr(cal.mean_implementation_shortfall_bps, 2)} bps` : '0 trades', cal ? `eta_hat=${cal.calibrated_temporary_impact_eta}` : 'No parent fills in window');
+  addMetric(mm, 'Closing Book NAV', money(r.final_nav), `Settled ${money(r.final_settled_cash)} · Shares ${r.final_shares}`);
+  text('paper-sub', `Source: ${res.source} · Fees $${r.total_fees_dollars} · Slippage $${r.total_slippage_dollars}`);
+  $('paper-rows').replaceChildren();
+  for (const row of r.session_logs) {
+    const tr = el('tr');
+    const recCell = el('td', row.broker_reconciled ? 'MATCHED ($0.00 drift)' : 'MISMATCH');
+    const act = row.side ? `${row.decision_status} ${row.side} ${row.quantity}` : `${row.decision_status} (${row.signal})`;
+    tr.append(
+      el('td', row.session), el('td', act), el('td', row.ac_slices),
+      el('td', row.shortfall_bps === null ? '—' : `${row.shortfall_bps}`),
+      el('td', `${money(row.settled_cash)} / ${money(row.unsettled_cash)}`),
+      el('td', money(row.close_nav)), recCell,
+    );
+    $('paper-rows').append(tr);
+  }
+}
 
 $('run-readiness').addEventListener('click', () => runWorkbench('readiness', {}, renderReadiness));
 $('refresh').addEventListener('click', refresh);

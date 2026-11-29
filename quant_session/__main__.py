@@ -20,6 +20,7 @@ from quant_research.portfolio import parse_portfolio_config
 from .inputs import parse_schedule, parse_snapshot, read_document
 from .ledger import DecisionLedger
 from .live import build_schedule, build_snapshot, latest_quote, market_clock
+from .paper_loop import run_closed_loop_paper_session
 from .portfolio_planner import MultiAssetLedger, parse_portfolio_snapshot
 
 
@@ -64,6 +65,15 @@ def main(argv=None):
     for field in ('universe', 'config', 'schedule', 'snapshot', 'ledger', 'output'):
         multi.add_argument('--' + field, required=True, type=Path)
 
+    rehearse = commands.add_parser('paper-rehearse', help='Closed-loop offline paper OMS & broker reconciliation rehearsal.')
+    rehearse.add_argument('--bundle', required=True, type=Path)
+    rehearse.add_argument('--config', required=True, type=Path)
+    rehearse.add_argument('--start-session', required=True)
+    rehearse.add_argument('--end-session', required=True)
+    rehearse.add_argument('--workdir', required=True, type=Path)
+    rehearse.add_argument('--output', required=True, type=Path)
+    rehearse.add_argument('--crash-session', help='Optional ISO date to simulate mid-order crash-restart recovery.')
+
     commands.add_parser('market-clock', help='Print "<open|closed|after> <seconds to run> <seconds to '
                         'next wake>" for today from the Alpaca calendar (used by scripts/run_daily.sh).')
     live = commands.add_parser('live-inputs', help='Render today\'s schedule and snapshot from the free '
@@ -101,6 +111,24 @@ def main(argv=None):
             report = json.loads(content)
             publish_report(args.output, content.decode('utf-8'))
             print(f"{report['status']}: {report['decision_id']}")
+            return 0
+        if args.command == 'paper-rehearse':
+            from quant_core.serde import iso_date
+            if os.path.lexists(args.output) or not args.output.parent.is_dir():
+                raise InputError('output must be a fresh file in an existing directory')
+            dataset = read_bundle(args.bundle)
+            cfg_raw, _ = read_document(args.config)
+            crash_day = iso_date(args.crash_session, 'crash_session') if args.crash_session else None
+            report = run_closed_loop_paper_session(
+                dataset,
+                parse_config(cfg_raw),
+                start_session=iso_date(args.start_session, 'start_session'),
+                end_session=iso_date(args.end_session, 'end_session'),
+                workdir=args.workdir,
+                crash_on_session=crash_day,
+            )
+            publish_report(args.output, canonical_json(report))
+            print(f"paper_rehearse: {report['reconciled_sessions']}/{report['sessions_evaluated']} reconciled (mismatches={report['mismatch_count']})")
             return 0
 
         inputs = (args.bundle, args.config, args.schedule, args.snapshot)

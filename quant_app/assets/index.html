@@ -135,6 +135,7 @@
             <label>Confirm days<input name="confirm_days" type="number" min="1" max="20" value="2"></label>
             <label>Cadence<select name="cadence"><option value="daily">daily</option><option value="weekly_end">weekly_end</option><option value="monthly_end">monthly_end</option></select></label>
             <label>Cash yield (annual bps)<input name="cash_yield_annual_bps" type="text" value="400"></label>
+            <label>Target vol (optional)<input name="target_vol_annual" type="text" placeholder="e.g. 0.12"></label>
           </div>
           <button class="primary" type="submit">Run single-asset &amp; CPCV</button>
         </form>
@@ -147,7 +148,7 @@
             <label>Universe bundle<select name="universe_relpath" id="universe-select"><option value="">examples/multi_asset (synthetic)</option></select></label>
             <label>Trend lookback<input name="lookback" type="number" min="2" max="80" value="20"></label>
             <label>Band (bps)<input name="band_bps" type="number" min="0" max="1000" value="75"></label>
-            <label>Weighting<select name="weighting"><option value="inverse_volatility">inverse_volatility</option><option value="equal_weight">equal_weight</option></select></label>
+            <label>Weighting<select name="weighting"><option value="inverse_volatility">inverse_volatility</option><option value="risk_parity_corr">risk_parity_corr</option><option value="equal_weight">equal_weight</option></select></label>
             <label>Cadence<select name="cadence"><option value="weekly_end" selected>weekly_end</option><option value="daily">daily</option><option value="monthly_end">monthly_end</option></select></label>
             <label>Drift threshold (bps)<input name="rebalance_band_bps" type="number" min="0" max="2000" value="250"></label>
             <label>Cash yield (bps)<input name="cash_yield_annual_bps" type="text" value="400"></label>
@@ -172,6 +173,7 @@
       <button type="button" class="wb-tab" data-tool="microstructure">G1/G2 Order-Flow &amp; 12-Cell</button>
       <button type="button" class="wb-tab" data-tool="evidence">G3 Evidence Gate</button>
       <button type="button" class="wb-tab" data-tool="execution">Almgren–Chriss &amp; A01–A14</button>
+      <button type="button" class="wb-tab" data-tool="paper">Closed-Loop Paper OMS</button>
     </div>
 
     <div id="panel-economics" class="wb-panel">
@@ -239,6 +241,24 @@
         <div class="chart-panel"><svg id="exec-chart" viewBox="0 0 900 220" role="img" aria-label="Execution trajectory"></svg></div>
         <div class="section-heading"><h2>Deterministic Control Scenarios (A01–A14)</h2></div>
         <div class="table-wrap"><table><thead><tr><th>Scenario</th><th>Final Mode</th><th>Orders</th><th>Cash ($)</th><th>Shares</th><th>Reasons</th></tr></thead><tbody id="control-audit-rows"></tbody></table></div>
+      </div>
+    </div>
+
+    <div id="panel-paper" class="wb-panel" hidden>
+      <div class="accounting-panel">
+        <h2>Closed-Loop Paper OMS &amp; Broker Reconciliation Rehearsal</h2>
+        <p>Chains causal `DecisionLedger.plan` → Almgren–Chriss slicing → `OfflineRuntime` child limit fills (with crash-restart `RECONCILING` drill) → T+1 settled cash → Read-Only Broker reconciliation.</p>
+        <form id="paper-form" class="inline-form">
+          <label>Data bundle<select name="bundle_relpath" id="paper-bundle-select"><option value="">examples/synthetic_spy_daily.csv (synthetic)</option></select></label>
+          <label>Lookback<input name="lookback" type="number" min="2" max="120" value="30"></label>
+          <label>Sessions<input name="session_count" type="number" min="5" max="45" value="20"></label>
+          <button class="primary" type="submit">Run closed-loop paper OMS</button>
+        </form>
+      </div>
+      <div id="paper-out" class="wb-out" hidden>
+        <div class="metrics" id="paper-metrics"></div>
+        <div class="section-heading"><h2>End-to-End Session OMS &amp; Broker Parity Ledger</h2><small id="paper-sub"></small></div>
+        <div class="table-wrap"><table><thead><tr><th>Session</th><th>Signal / Action</th><th>AC Slices</th><th>Shortfall (bps)</th><th>Settled / Unsettled ($)</th><th>NAV ($)</th><th>Broker Reconcile</th></tr></thead><tbody id="paper-rows"></tbody></table></div>
       </div>
     </div>
   </section>

@@ -163,3 +163,28 @@ def trailing_volatility(bars, lookback=20):
         vol = variance.sqrt() * sqrt_252
         vols.append(vol)
     return tuple(vols)
+
+
+@fixed_decimal
+def vol_target_fractions(bars, *, vol_lookback=20, target_vol_annual=Decimal('0.12'),
+                         base_fraction=Decimal('0.95'), min_fraction=Decimal('0.20')):
+    """Causal per-bar target allocation fraction scaled inversely to trailing annualized volatility."""
+    whole(vol_lookback, 'vol lookback', minimum=2, maximum=2520)
+    if (not isinstance(target_vol_annual, Decimal) or not target_vol_annual.is_finite()
+            or target_vol_annual <= 0 or target_vol_annual > Decimal(5)):
+        raise InputError('target_vol_annual must be finite positive Decimal <= 5')
+    if (not isinstance(base_fraction, Decimal) or not base_fraction.is_finite()
+            or base_fraction <= 0 or base_fraction > Decimal(1)):
+        raise InputError('base_fraction must be finite Decimal in (0, 1]')
+    if (not isinstance(min_fraction, Decimal) or not min_fraction.is_finite()
+            or min_fraction < 0 or min_fraction > base_fraction):
+        raise InputError('min_fraction must lie in [0, base_fraction]')
+    vols = trailing_volatility(bars, vol_lookback)
+    fractions = []
+    for vol in vols:
+        if vol is None or vol <= 0:
+            fractions.append(base_fraction)
+        else:
+            raw = base_fraction * (target_vol_annual / vol)
+            fractions.append(max(min_fraction, min(base_fraction, raw)))
+    return tuple(fractions)

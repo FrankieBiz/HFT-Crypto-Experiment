@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from .risk import DrawdownState, admit, size_entry
 from .serde import InputError, fixed_decimal, whole
-from .strategy import TrendSignal, adaptive_trend_signals, trend_signals
+from .strategy import TrendSignal, adaptive_trend_signals, trend_signals, vol_target_fractions
 
 ZERO = Decimal(0)
 
@@ -20,7 +20,7 @@ class Receivable:
 @fixed_decimal
 def simulate(bars, config, evaluation_start, strategy='trend', multiplier=1, *,
              band_bps=0, confirm_days=1, cadence='daily', period_ends=None,
-             cash_yield_annual_bps=ZERO):
+             cash_yield_annual_bps=ZERO, target_vol_annual=None, vol_lookback=20):
     if config.mode != 'simulation' or config.symbol != 'SPY':
         raise InputError('only offline SPY simulation is supported')
     if strategy not in ('trend', 'buy_hold'):
@@ -31,6 +31,10 @@ def simulate(bars, config, evaluation_start, strategy='trend', multiplier=1, *,
     whole(confirm_days, 'confirm_days', minimum=1, maximum=60)
     if not isinstance(cash_yield_annual_bps, Decimal) or not cash_yield_annual_bps.is_finite() or cash_yield_annual_bps < 0:
         raise InputError('cash_yield_annual_bps must be a finite nonnegative Decimal')
+    if target_vol_annual is not None and (
+            not isinstance(target_vol_annual, Decimal) or not target_vol_annual.is_finite()
+            or target_vol_annual <= 0 or target_vol_annual > Decimal(5)):
+        raise InputError('target_vol_annual must be a finite positive Decimal <= 5')
     sessions = [bar.session for bar in bars]
     if evaluation_start not in sessions:
         raise InputError('evaluation start must be a supplied session')
@@ -44,6 +48,11 @@ def simulate(bars, config, evaluation_start, strategy='trend', multiplier=1, *,
             bars, config.lookback, band_bps=band_bps, confirm_days=confirm_days,
             cadence=cadence, period_ends=period_ends,
         )
+    vol_fractions = (
+        vol_target_fractions(bars, vol_lookback=vol_lookback, target_vol_annual=target_vol_annual,
+                             base_fraction=config.target_fraction)
+        if target_vol_annual is not None and strategy == 'trend' else None
+    )
     cash = config.initial_cash
     shares = 0
     receivables = []
@@ -74,7 +83,8 @@ def simulate(bars, config, evaluation_start, strategy='trend', multiplier=1, *,
 
         if target == TrendSignal.LONG and shares == 0:
             side = 'BUY'
-            requested = int(previous_nav * config.target_fraction / previous.close)
+            frac = vol_fractions[index - 1] if vol_fractions is not None else config.target_fraction
+            requested = int(previous_nav * frac / previous.close)
             sized = size_entry(min(requested, config.max_shares), cash, open_nav, bar.open,
                                previous.volume, config, multiplier, drawdown.halted)
             quantity, sizing_reason = sized.quantity, sized.reason
@@ -139,14 +149,18 @@ def simulate(bars, config, evaluation_start, strategy='trend', multiplier=1, *,
     if cash_yield_annual_bps > 0:
         report['cash_yield_earned'] = cash_yield_earned
         report['cash_yield_annual_bps'] = cash_yield_annual_bps
+    if target_vol_annual is not None:
+        report['target_vol_annual'] = target_vol_annual
     return report
 
 
 @fixed_decimal
 def run_research(dataset, config, evaluation_start, *, band_bps=0, confirm_days=1,
-                 cadence='daily', period_ends=None, cash_yield_annual_bps=ZERO):
+                 cadence='daily', period_ends=None, cash_yield_annual_bps=ZERO,
+                 target_vol_annual=None, vol_lookback=20):
     extra = {'band_bps': band_bps, 'confirm_days': confirm_days, 'cadence': cadence,
-             'period_ends': period_ends, 'cash_yield_annual_bps': cash_yield_annual_bps}
+             'period_ends': period_ends, 'cash_yield_annual_bps': cash_yield_annual_bps,
+             'target_vol_annual': target_vol_annual, 'vol_lookback': vol_lookback}
     cash_bench = ZERO
     if cash_yield_annual_bps > 0:
         sessions = [b.session for b in dataset.bars]

@@ -7,7 +7,7 @@ import sys
 
 from quant_core.serde import (InputError, canonical_json, decimal_value,
                               publish_report, read_json_document, source_identity, strict_keys, whole)
-from .almgren_chriss import almgren_chriss_schedule, analyze_shortfall, parse_plan_config
+from .almgren_chriss import almgren_chriss_schedule, analyze_shortfall, calibrate_execution_model, parse_plan_config
 
 
 def main(argv=None):
@@ -20,6 +20,10 @@ def main(argv=None):
     analyze = commands.add_parser('analyze', help='Attribute post-trade Implementation Shortfall vs arrival price.')
     analyze.add_argument('--input', required=True, type=Path)
     analyze.add_argument('--output', required=True, type=Path)
+
+    calibrate = commands.add_parser('calibrate', help='Estimate empirical temporary impact eta from completed fills.')
+    calibrate.add_argument('--input', required=True, type=Path)
+    calibrate.add_argument('--output', required=True, type=Path)
     args = parser.parse_args(argv)
     try:
         if os.path.lexists(args.output) or not args.output.parent.is_dir():
@@ -27,6 +31,16 @@ def main(argv=None):
         if args.command == 'plan':
             raw, _ = read_json_document(args.config)
             report = almgren_chriss_schedule(**parse_plan_config(raw))
+        elif args.command == 'calibrate':
+            raw, _ = read_json_document(args.input)
+            strict_keys(raw, ('schema_version', 'daily_volatility', 'adv_shares', 'executed_orders'), 'calibration input')
+            if type(raw['schema_version']) is not int or raw['schema_version'] != 1:
+                raise InputError('unsupported calibration schema')
+            report = calibrate_execution_model(
+                raw['executed_orders'],
+                daily_volatility=decimal_value(raw['daily_volatility'], 'daily_volatility', positive=True),
+                adv_shares=whole(raw['adv_shares'], 'adv_shares', minimum=100),
+            )
         else:
             raw, _ = read_json_document(args.input)
             strict_keys(raw, ('schema_version', 'side', 'arrival_price', 'decision_shares',
