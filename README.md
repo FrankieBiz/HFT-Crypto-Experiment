@@ -263,6 +263,7 @@ Commands and contracts are detailed in [component reference](docs/reference/comp
 - **Read-only broker capture (`quant_broker`):** allowlisted passive transport wrapper (`reqPositions`, `reqAccountSummary`, `reqAllOpenOrders`, `reqExecutions` — no order submission methods), privacy aliasing, and offline `capture-sim` rehearsal.
 - **Hardened shadow desk & workbench (`quant_session`, `quant_app`, `quant_view`):** atomic ledger-backed risk memory (`entry_halted` persists across restarts), study readiness & crash recovery, heartbeat watchdog (`check_shadow_health.py`), static report viewer (`dashboard.html`), and loopback operator web workbench (`make app`).
 - **Paper Gateway & host preflight (`scripts/check_paper_gateway.py`, `quant_local`):** optional read-only API connectivity check and local CPU/RAM/GPU environment inventory.
+- **Offline market-condition stress proof (`make stress`, [OFFLINE_STRESS_PROOF.md](docs/proof/OFFLINE_STRESS_PROOF.md)):** deterministic synthetic suite across single-asset and multi-asset regimes, microstructure latency decay/noise rejection, Almgren–Chriss execution slicing, fail-closed control/crash recovery, and read-only broker reconciliation ([stress_results.json](docs/proof/stress_results.json)).
 
 ## Research history
 

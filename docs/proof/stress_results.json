@@ -1,0 +1,395 @@
+{
+  "all_assertions_passed": true,
+  "assertion_count": 22,
+  "assertions": [
+    {
+      "detail": "trend=0.51701029761874176, bh=0.51701029761874176",
+      "name": "bull_trend_and_hold_positive",
+      "passed": true
+    },
+    {
+      "detail": "trend_dd=0.01906895307187859103545465520, bh_dd=0.5112574868130971734693614006",
+      "name": "bear_crisis_protects_drawdown",
+      "passed": true
+    },
+    {
+      "detail": "base_ret=-0.08314433225830976 base_trades=30 adap_trades=1",
+      "name": "sideways_chop_honest_whipsaw_and_overlay_filter",
+      "passed": true
+    },
+    {
+      "detail": "halted=True dd=0.1958922366387395941388996672 rej=166",
+      "name": "flash_crash_bounded_solvency_and_caps",
+      "passed": true
+    },
+    {
+      "detail": "ret_0=0.10924615020828992 ret_400=0.136556714400575089726148560 earned=6107.570134220092431537141069",
+      "name": "cash_yield_earns_in_idle_cash_regime",
+      "passed": true
+    },
+    {
+      "detail": "cpcv_splits=15, wf_folds=2, reuse_blocked=True",
+      "name": "cpcv_wf_and_single_use_holdout",
+      "passed": true
+    },
+    {
+      "detail": "docs=3, readiness=ready_for_shadow, feed=iex",
+      "name": "study_recovery_and_readiness_verified",
+      "passed": true
+    },
+    {
+      "detail": "port=0.115084134779667584098461475 eq=0.017196572764558150934075908",
+      "name": "multi_asset_neg_corr_cushions_crisis",
+      "passed": true
+    },
+    {
+      "detail": "port_ret=0.018059870136551918700405556 eq_ret=-0.1517415282389405545930875467",
+      "name": "multi_asset_2022_dual_selloff_defensive_exit",
+      "passed": true
+    },
+    {
+      "detail": "trades=66 r1=0.018364568584106473566130015 r2=0.012729377333707410097182238 r5=-0.0039515306766844084801634043",
+      "name": "multi_asset_t1_cost_ladder_and_rotations",
+      "passed": true
+    },
+    {
+      "detail": "sel=A_10s test_net=40.00 fast=40.00 slow=18.00",
+      "name": "microstructure_causal_selection_and_latency_decay",
+      "passed": true
+    },
+    {
+      "detail": "selected=None",
+      "name": "microstructure_noise_family_rejected",
+      "passed": true
+    },
+    {
+      "detail": "selected=None",
+      "name": "microstructure_wide_spread_erodes_edge",
+      "passed": true
+    },
+    {
+      "detail": "rows=30 gaps=3 obs=28",
+      "name": "alpaca_jsonl_gap_resilience",
+      "passed": true
+    },
+    {
+      "detail": "small=['settled_cash_turnover'] scaled_status=within_declared_bounds move_100=2.4bps vs move_20=8.2bps",
+      "name": "economics_account_scaling_g0",
+      "passed": true
+    },
+    {
+      "detail": "verdicts=('meets_pilot_numeric_criteria', 'reject', 'inconclusive')",
+      "name": "evidence_30d_verdicts",
+      "passed": true
+    },
+    {
+      "detail": "twap0=4167 urg0=24988 std_twap=26240.0012 std_urg=10.190493",
+      "name": "almgren_chriss_frontier_and_shortfall",
+      "passed": true
+    },
+    {
+      "detail": "reasons=[None, None, 'GTD_EXPIRED', None, None, 'OUTBOUND_RATE_CAP', None, None, None, None, None, None, None, 'ORDER_EFFICIENCY_BREACH', 'MARKET_DATA_FARM_DISCONNECTED'], halts=('MARKET_DATA_FARM_DISCONNECTED',)",
+      "name": "control_gtd_pacing_otr_and_farm_disconnect",
+      "passed": true
+    },
+    {
+      "detail": "restart=RECONCILING, order_status=UNKNOWN_OUTCOME, premature=RECONCILIATION_REQUIRED, final=(READY, inv=20, cash=90000.00)",
+      "name": "control_crash_restart_unknown_outcome_recovery",
+      "passed": true
+    },
+    {
+      "detail": "d1=PROPOSED d3_valid=False d4_blockers=['DRAWDOWN_LIMIT']",
+      "name": "session_halt_latch_across_stale_and_restart",
+      "passed": true
+    },
+    {
+      "detail": "status=PROPOSED, proposals=4",
+      "name": "multi_asset_shadow_ledger_proposed",
+      "passed": true
+    },
+    {
+      "detail": "status=capture_complete leaked=False mismatch=['UNEXPECTED_OPEN_ORDERS', 'CASH_MISMATCH', 'SETTLED_CASH_MISMATCH', 'POSITION_MISMATCH']",
+      "name": "broker_readonly_redaction_and_reconciliation",
+      "passed": true
+    }
+  ],
+  "code_identities": {
+    "quant_app": "44a2983f507c09181f5ae8106e12c88b38aaccc9ca8bec13e9e55930cdd67d36",
+    "quant_broker": "5fd3e296a5b19a1f94a38ab10f5115abd50fe2970f0cd1dae62b87c7be312769",
+    "quant_control": "09aecdcddbce7f83a5863b26ecdbbce7049f6d637c3c80200a51d068847cf415",
+    "quant_core": "dd898cfbdbae79c35d35a1bd570d30f1e85cfd78c74f1d1f193d92eebfaade59",
+    "quant_data": "61493108ebcc45392d4a5a45e130419bc5c256e60dc7abdad24b1159032b279e",
+    "quant_economics": "30346e8d2bf16a50f6b1f70319ff76e0ce3e7f64217a21647b5d777ce31217b1",
+    "quant_evidence": "36a834f9a8aad502dcc84208df64cdc6e93ff68c54d4a594c1f110c60d822553",
+    "quant_execution": "cfadb8e75f862c9c7bfdfa10ae18124d335a0c21a050fdb71f7bb7ca4aeedcfe",
+    "quant_local": "5789104b78029ff63eac9527076a490fe0603c1ad96ff2b37e75371de23f9d71",
+    "quant_microstructure": "4cb652b1f04745c7cd0a3734acf08c468376a77be342d1c4351eb33c24cf0b87",
+    "quant_research": "45bfc57508903aad06e7dda1f0ccb87dbb6fcc97be9bcd1c56598ea5b359bd33",
+    "quant_session": "06b7aaec9ebb9a3cbd54bf0704be84cc84afcc3537b28b575e994f59bc6196dc",
+    "quant_view": "bce7e882692b8e3f2138989611a9f2dd5fbb528ae1e104d6cf5786d743953c7a"
+  },
+  "execution_control_session_broker": {
+    "broker": {
+      "forbidden_place_order_blocked": true,
+      "orders_enabled": false,
+      "paper_capture_status": "capture_complete",
+      "raw_account_id_leaked": false,
+      "reconcile_match": true,
+      "reconcile_mismatch_codes": [
+        "UNEXPECTED_OPEN_ORDERS",
+        "CASH_MISMATCH",
+        "SETTLED_CASH_MISMATCH",
+        "POSITION_MISMATCH"
+      ],
+      "trading_readiness": "blocked"
+    },
+    "control": {
+      "crash_restart_mode": "RECONCILING",
+      "farm_disconnect_halted": true,
+      "gtd_cancelled_count": 1,
+      "otr_rejected_count": 1,
+      "pacing_rejected_count": 1,
+      "premature_reset_blocked_reason": "RECONCILIATION_REQUIRED",
+      "recovered_cash": "90000.00",
+      "recovered_inventory": 20,
+      "recovered_mode": "READY"
+    },
+    "execution": {
+      "partial_shortfall_bps": "11.10999999999999999999999960",
+      "twap_expected_cost_dollars": 12569.444445,
+      "twap_shortfall_std_dollars": 26240.0012,
+      "twap_slices": [
+        4167,
+        4167,
+        4167,
+        4167,
+        4166,
+        4166
+      ],
+      "urgent_expected_cost_dollars": 12916.266859,
+      "urgent_shortfall_std_dollars": 10.190493,
+      "urgent_slices": [
+        24988,
+        12,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "session": {
+      "day1_sliced_shares": 372,
+      "day1_status": "PROPOSED",
+      "day2_entry_halted": true,
+      "day3_stale_mark_valid": false,
+      "day4_restart_blockers": [
+        "DRAWDOWN_LIMIT"
+      ],
+      "multi_asset_proposal_count": 4
+    }
+  },
+  "external_network_calls": 0,
+  "live_orders_enabled": false,
+  "microstructure_economics_evidence": {
+    "economics_g0": {
+      "scaled_600k_100x10_required_move_bps": "2.4",
+      "scaled_600k_20x5_required_move_bps": "8.2",
+      "small_10k_100x10_failures": [
+        "settled_cash_turnover"
+      ],
+      "small_10k_100x10_status": "infeasible"
+    },
+    "evidence_g3": {
+      "healthy_verdict": "meets_pilot_numeric_criteria",
+      "stressed_verdict": "reject",
+      "unbounded_outage_verdict": "inconclusive"
+    },
+    "microstructure": {
+      "alpaca_jsonl_gap_resilience": {
+        "causal_observations": 28,
+        "gap_rows": 3,
+        "total_rows": 30
+      },
+      "causal_flow": {
+        "cell_1000ms_exec_500ms_feed_net": 18.0,
+        "cell_10ms_exec_0ms_feed_net": 40.0,
+        "latency_matrix_cells": 12,
+        "sealed_test_mean_daily_net": 40.0,
+        "selected_candidate": "A_10s"
+      },
+      "pure_noise": {
+        "family_rejected": true
+      },
+      "wide_spread": {
+        "family_rejected": true
+      }
+    }
+  },
+  "mode": "offline_synthetic_market_stress_proof",
+  "multi_asset_regimes": {
+    "dual_stock_bond_selloff": {
+      "eq_hold_drawdown": "0.1735795083535232349921503622",
+      "eq_hold_return": "-0.1517415282389405545930875467",
+      "portfolio_cash_yield": "814.2274488452556101216663064",
+      "portfolio_drawdown": "0.01823991004697790120910698347",
+      "portfolio_return": "0.018059870136551918700405556",
+      "portfolio_trades": 21
+    },
+    "neg_corr_crisis": {
+      "eq_hold_drawdown": "0.02310034567237011909856191300",
+      "eq_hold_return": "0.017196572764558150934075908",
+      "portfolio_cash_yield": "789.8255238914752295384424197",
+      "portfolio_drawdown": "0.0003886230440612576080574326969",
+      "portfolio_return": "0.115084134779667584098461475",
+      "portfolio_trades": 72
+    },
+    "rebalance_churn_t1": {
+      "cost_1x_return": "0.018364568584106473566130015",
+      "cost_2x_return": "0.012729377333707410097182238",
+      "cost_5x_return": "-0.0039515306766844084801634043",
+      "fees_paid_2x": "583.08380072576",
+      "trade_count": 66
+    },
+    "universe_symbols": [
+      "SPY",
+      "TLT",
+      "GLD",
+      "SHV"
+    ]
+  },
+  "passed_count": 22,
+  "schema_version": 1,
+  "single_asset_regimes": {
+    "bear_crisis": {
+      "adaptive_2x": {
+        "buy_hold_drawdown": "0.5112574868130971734693614006",
+        "buy_hold_return": "-0.47065090703057664",
+        "trend_drawdown": "0.09557943405635998816718055750",
+        "trend_halted": false,
+        "trend_rejections": 0,
+        "trend_return": "-0.06131936966899008",
+        "trend_trades": 3
+      },
+      "baseline_2x": {
+        "buy_hold_drawdown": "0.5112574868130971734693614006",
+        "buy_hold_return": "-0.47065090703057664",
+        "trend_drawdown": "0.01906895307187859103545465520",
+        "trend_halted": false,
+        "trend_rejections": 0,
+        "trend_return": "0.04399371119313664",
+        "trend_trades": 3
+      }
+    },
+    "bull_expansion": {
+      "adaptive_2x": {
+        "buy_hold_drawdown": "0.002272835605170564502312730759",
+        "buy_hold_return": "0.51701029761874176",
+        "trend_drawdown": "0.002270973761109216629811646464",
+        "trend_halted": false,
+        "trend_rejections": 0,
+        "trend_return": "0.5047814788971136",
+        "trend_trades": 1
+      },
+      "baseline_2x": {
+        "buy_hold_drawdown": "0.002272835605170564502312730759",
+        "buy_hold_return": "0.51701029761874176",
+        "trend_drawdown": "0.002272835605170564502312730759",
+        "trend_halted": false,
+        "trend_rejections": 0,
+        "trend_return": "0.51701029761874176",
+        "trend_trades": 1
+      }
+    },
+    "crash_recovery_readiness": {
+      "outcome": "DOMINATES",
+      "price_feed": "iex",
+      "proceed_to_shadow": true,
+      "recovered_file_count": 3
+    },
+    "full_cycle_protocol": {
+      "cpcv": {
+        "best_candidate_lookback": 20,
+        "dsr": 1.0,
+        "pbo": "0",
+        "split_count": 15
+      },
+      "holdout_buy_hold_drawdown_2x": "0.0852255488761344",
+      "holdout_buy_hold_return_2x": "0.1400002911238656",
+      "holdout_reuse_blocked": true,
+      "holdout_trend_drawdown_2x": "0.0008177920335872",
+      "holdout_trend_return_2x": "0.2312429279664128",
+      "selected_lookback": 20,
+      "walk_forward": {
+        "combined_oos_buy_hold_return": "-0.0300495357340857071742438720",
+        "combined_oos_trend_drawdown": "0.00043389382687488",
+        "combined_oos_trend_return": "0.064521866173125119999999999",
+        "fold_count": 2,
+        "paired_bootstrap_outperformance_p05": "-0.00007288670159486422284701895"
+      }
+    },
+    "rate_hike_chop": {
+      "yield_400bps_2x": {
+        "buy_hold_drawdown": "0.2041753790786678960709639121",
+        "buy_hold_return": "-0.0858220216303711110473018048",
+        "cash_benchmark_return": "0.042129865154758604002507451",
+        "cash_yield_earned": "6107.570134220092431537141069",
+        "trend_drawdown": "0.01271436760210458107706629809",
+        "trend_halted": false,
+        "trend_rejections": 0,
+        "trend_return": "0.136556714400575089726148560",
+        "trend_trades": 3
+      },
+      "zero_yield_2x": {
+        "buy_hold_drawdown": "0.2052799102178484441286982291",
+        "buy_hold_return": "-0.08806080025035648",
+        "trend_drawdown": "0.01358344526728213279312722079",
+        "trend_halted": false,
+        "trend_rejections": 0,
+        "trend_return": "0.10924615020828992",
+        "trend_trades": 3
+      }
+    },
+    "sideways_chop": {
+      "adaptive_2x": {
+        "buy_hold_drawdown": "0.05507687825348737694707418387",
+        "buy_hold_return": "-0.0066028781717248",
+        "trend_drawdown": "0.05506529249432243396537623033",
+        "trend_halted": false,
+        "trend_rejections": 0,
+        "trend_return": "-0.0103811006990592",
+        "trend_trades": 1
+      },
+      "baseline_2x": {
+        "buy_hold_drawdown": "0.05507687825348737694707418387",
+        "buy_hold_return": "-0.0066028781717248",
+        "trend_drawdown": "0.1240972041173082093046215571",
+        "trend_halted": false,
+        "trend_rejections": 0,
+        "trend_return": "-0.08314433225830976",
+        "trend_trades": 30
+      }
+    },
+    "vol_spike_flash": {
+      "adaptive_2x": {
+        "buy_hold_drawdown": "0.1951934301363047631550970046",
+        "buy_hold_return": "0.47907876663272448",
+        "trend_drawdown": "0.1950375989683751261280670703",
+        "trend_halted": true,
+        "trend_rejections": 0,
+        "trend_return": "0.47387141315030528",
+        "trend_trades": 1
+      },
+      "baseline_2x": {
+        "buy_hold_drawdown": "0.1951934301363047631550970046",
+        "buy_hold_return": "0.47907876663272448",
+        "trend_drawdown": "0.1958922366387395941388996672",
+        "trend_halted": true,
+        "trend_rejections": 166,
+        "trend_return": "-0.11130874679924352",
+        "trend_trades": 2
+      }
+    }
+  },
+  "strategy_validation": "unproven",
+  "summary_sha256": "e3ca6eefdcfe8a548a2684ce1a62b4f5f643d13ed0e713f775e779bbb60533d4"
+}
