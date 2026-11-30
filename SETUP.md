@@ -18,7 +18,7 @@ python3 -m quant_intraday replay --manifest PATH/manifest.json --output PATH/rep
 
 First verify your Alpaca entitlement and data-use terms. Provide your existing
 Alpaca paper credentials through environment variables `APCA_API_KEY_ID`
-and `APCA_API_SECRET_KEY`. Confirm the NVDA round-lot size and eligible quote
+and `APCA_API_SECRET_KEY`. Confirm the provider's quote-size unit and eligible quote
 condition codes for the measurement period. Supply them explicitly, along with
 a policy with reviewed fees, capital and risk limits. The settings in
 [examples/intraday/policy.json](examples/intraday/policy.json) are synthetic demo
@@ -32,6 +32,7 @@ python3 -m quant_intraday download --session YYYY-MM-DD \
   --lot-shares VERIFIED_SIZE --condition VERIFIED_CODE
 ```
 
+Use `--lot-shares 1` when the provider already reports sizes in shares.
 Repeat `--condition` for each approved code. Each dated directory contains
 hash-identified IEX and SIP quote files and a one-session manifest. Historical
 download requires a completed session at least 15 minutes old. Keep market
@@ -63,12 +64,18 @@ reviewed before treating the output as evidence.
 ## Read-only market observation
 
 Install `websockets==15.0.1` in a separate virtual environment for capture.
+
+```sh
+uv venv .venv
+uv pip install --python .venv/bin/python 'websockets==15.0.1'
+```
+
 Pass the verified regular session bounds in UTC RFC3339 and the same policy and
 quote eligibility used for historical intake. Capture keeps the receipt-time
 IEX quotes and shadow signals in a JSON Lines file.
 
 ```sh
-python3 -m quant_intraday capture --open YYYY-MM-DDTHH:MM:SSZ \
+.venv/bin/python -m quant_intraday capture --open YYYY-MM-DDTHH:MM:SSZ \
   --close YYYY-MM-DDTHH:MM:SSZ --policy PATH/policy.json \
   --lot-shares VERIFIED_SIZE --condition VERIFIED_CODE --output PATH/capture.jsonl
 python3 -m quant_intraday paper-status
@@ -86,3 +93,9 @@ the completed files together for receipt delay and signal frequency.
 python3 -m quant_intraday shadow-review --sealed-report PATH/sealed.json \
   --output PATH/shadow-review.json PATH/captures/*.jsonl
 ```
+
+## Alpaca Paper automation
+
+Use the [paper runbook](docs/operations/nvda-paper-runbook.md) after historical
+and shadow review passes. It documents account preparation, the order command,
+and operator recovery.

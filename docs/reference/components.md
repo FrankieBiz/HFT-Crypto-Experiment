@@ -1,7 +1,7 @@
 # Components
 
 - `quant_intraday` owns NVDA data intake, strategy, replay, study evaluation,
-  live quote observation and paper-account inspection. [Setup guide](../../SETUP.md)
+  live quote observation and gated paper execution. [Setup guide](../../SETUP.md)
 - `quant_control` is the retained generic synthetic order-control reference,
   with fixtures in [examples/control](../../examples/control). It has no broker
   transport.

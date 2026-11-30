@@ -1,4 +1,4 @@
-"""Run the NVDA intraday research, shadow and read-only paper CLI."""
+"""Run NVDA research, shadow observation, and Alpaca Paper automation."""
 
 import argparse
 from pathlib import Path
@@ -11,6 +11,7 @@ from .alpaca import environment_transport, paper_status
 from .capture import capture
 from .data import Policy, assemble, load_manifest, timestamp
 from .intake import download
+from . import paper_cli
 from .prospective import compare_prospective
 from .replay import BASE, replay
 from .study import evaluate, freeze, summarize
@@ -47,8 +48,15 @@ def main(argv=None):
     review.add_argument('--sealed-report', required=True, type=Path)
     review.add_argument('--output', required=True, type=Path)
     review.add_argument('captures', nargs=20, type=Path)
+    paper_cli.commands(commands)
     args = parser.parse_args(argv)
     try:
+        if args.command == 'paper-run':
+            paper_cli.run(args)
+            return 0
+        if args.command == 'paper-reconcile':
+            paper_cli.reconcile(args)
+            return 0
         if args.command == 'assemble':
             assemble(args.inputs, args.output)
             return 0

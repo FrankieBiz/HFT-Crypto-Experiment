@@ -94,9 +94,9 @@ class Simulation:
             return
         self.window_bars += 1
         self.execution_fresh_bars += fresh(self.quote, time)
-        self.eligible_bars += len(self.bars.history) == self.bars.history.maxlen
         if not self.bars.history or not fresh(self.bars.last, time):
             return
+        self.eligible_bars += len(self.bars.history) == self.bars.history.maxlen
         quote = self.bars.last
         if self.comparison is None:
             setup = find_setup(self.bars.history, quote, self.policy.tick, 2 * self.extra)

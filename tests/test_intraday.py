@@ -122,7 +122,7 @@ class IntradayTests(TestCase):
         database = self.folder / 'study.sqlite'
         with self.assertRaisesRegex(InputError, '120 historical'):
             freeze(kind, [session] * 120, digest, database)
-        sessions = [session] * 120
+        sessions = [replace(session, day='2026-11-24')] * 120
         freeze('historical', sessions, digest, database)
         with self.assertRaisesRegex(InputError, 'exact manifest'):
             evaluate('historical', policy, sessions, 'changed', database, 'sealed')

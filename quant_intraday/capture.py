@@ -1,11 +1,13 @@
 """Read-only Alpaca IEX capture with a receipt-time shadow signal observer."""
 
+from dataclasses import asdict
 from decimal import Decimal
 import json
 import os
 import time
 from uuid import uuid4
 
+from quant_common.artifacts import source_identity
 from quant_common.serde import InputError, canonical_json, durable_sync
 from .alpaca import tls_context
 from .data import format_time, timestamp
@@ -15,7 +17,7 @@ from .strategy import BAR, SECOND, Bars, Quote, entry_window, find_setup, fresh
 ENDPOINT = 'wss://stream.data.alpaca.markets/v2/iex'
 
 
-def observe(socket, write, opening, closing, policy, lot, allowed, now=time.time_ns):
+def observe(socket, write, opening, closing, policy, lot, allowed, now=time.time_ns, on_tick=None):
     def receive(timeout):
         batch = json.loads(socket.recv(timeout=timeout), parse_float=Decimal)
         if not isinstance(batch, list) or not all(isinstance(row, dict) for row in batch):
@@ -42,10 +44,11 @@ def observe(socket, write, opening, closing, policy, lot, allowed, now=time.time
     previous_receipt = initial
     previous_quote = opening
     sequence = set()
-    quotes = 0
+    quotes = eligible = boundaries = 0
     while previous_receipt < closing:
+        candidate = None
         try:
-            batch = receive(min(5, max(0.001, (boundary - previous_receipt) / SECOND)))
+            batch = receive(min(1 if on_tick else 5, max(0.001, (boundary - previous_receipt) / SECOND)))
         except TimeoutError:
             batch = []
         received = now()
@@ -58,13 +61,18 @@ def observe(socket, write, opening, closing, policy, lot, allowed, now=time.time
         while boundary <= min(received, closing):
             bars.close(boundary)
             quote = bars.last
-            if (fresh(quote, boundary) and entry_window(boundary, opening, closing)):
+            in_window = entry_window(boundary, opening, closing)
+            boundaries += in_window
+            if fresh(quote, boundary) and in_window:
+                eligible += len(bars.history) == bars.history.maxlen
                 extra = 2 * (policy.fee_per_order + Decimal('0.005'))
                 setup = find_setup(bars.history, quote, policy.tick, extra)
                 if setup is not None and setup.impulse not in sequence:
                     sequence.add(setup.impulse)
                     write({'event': 'signal', 'at': format_time(boundary), 'limit': setup.limit,
-                           'target': setup.target, 'stop': setup.stop, 'mode': 'shadow'})
+                           'target': setup.target, 'stop': setup.stop,
+                           'mode': 'paper' if on_tick else 'shadow'})
+                    candidate = setup
             boundary += BAR
         if received >= closing:
             break
@@ -86,10 +94,13 @@ def observe(socket, write, opening, closing, policy, lot, allowed, now=time.time
                 previous_quote = at
                 bars.observe(Quote(at, Decimal(bid), Decimal(ask), bid_size, ask_size), received)
                 quotes += 1
-    return {'quotes': quotes, 'full_session': initial <= opening and quotes > 0}
+        if on_tick is not None and received >= opening:
+            on_tick(received, bars.last, candidate)
+    return {'quotes': quotes, 'full_session': initial <= opening and quotes > 0,
+            'eligible_bars': eligible, 'window_bars': boundaries}
 
 
-def capture(output, opening, closing, policy, lot, allowed):
+def capture(output, opening, closing, policy, lot, allowed, *, on_tick=None):
     try:
         from websockets.sync.client import connect
         from websockets.exceptions import WebSocketException
@@ -105,11 +116,17 @@ def capture(output, opening, closing, policy, lot, allowed):
             handle.flush()
 
         write({'event': 'start', 'symbol': 'NVDA', 'feed': 'iex', 'capture_id': str(uuid4()),
-               'open': format_time(opening), 'close': format_time(closing)})
+               'open': format_time(opening), 'close': format_time(closing),
+               'mode': 'paper' if on_tick else 'shadow', 'policy': asdict(policy),
+               'lot_shares': lot, 'conditions': sorted(allowed),
+               'strategy_source': source_identity(package='quant_intraday')['source_sha256']})
         try:
             with connect(ENDPOINT, ssl=tls_context(), proxy=None, open_timeout=10,
                          max_size=2**20, max_queue=16) as socket:
-                summary = observe(socket, write, opening, closing, policy, lot, allowed)
+                summary = observe(socket, write, opening, closing, policy, lot, allowed, on_tick=on_tick)
+        except InputError as error:
+            write({'event': 'incomplete', 'category': type(error).__name__})
+            raise
         except (OSError, TimeoutError, ValueError, KeyError, WebSocketException) as error:
             write({'event': 'incomplete', 'category': type(error).__name__})
             raise InputError('IEX observation stopped; capture marked incomplete') from None

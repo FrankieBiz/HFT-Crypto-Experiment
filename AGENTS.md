@@ -1,6 +1,6 @@
 # HFT Repository Guidance
 
-This repository contains NVDA intraday research, read-only market observation, and synthetic order-control simulators. Use [the NVDA strategy plan](docs/plans/nvda-intraday-strategy.md) for current scope. The architecture proposal in Git history records historical ideas.
+This repository contains NVDA intraday research, read-only market observation, synthetic order-control simulators, and a gated Alpaca Paper adapter. Use [the NVDA strategy plan](docs/plans/nvda-intraday-strategy.md) for current scope. The architecture proposal in Git history records historical ideas.
 
 Before implementing any part of the plan:
 

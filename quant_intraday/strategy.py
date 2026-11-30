@@ -24,6 +24,10 @@ class Quote:
         return 0 < self.bid < self.ask and self.bid_size > 0 and self.ask_size > 0
 
     @property
+    def locked_or_crossed(self):
+        return 0 < self.ask <= self.bid and self.bid_size > 0 and self.ask_size > 0
+
+    @property
     def mid(self):
         return (self.bid + self.ask) / 2
 
@@ -56,22 +60,33 @@ class Bars:
     def __init__(self):
         self.history = deque(maxlen=WINDOW)
         self.last = self.high = self.low = None
+        self.last_valid = None
+        self.interrupted_at = None
         self.invalid = False
 
     def observe(self, quote, received):
-        if not fresh(quote, received):
+        if quote.locked_or_crossed and 0 <= received - quote.time <= FRESH:
+            if self.interrupted_at is None:
+                self.interrupted_at = received
+        elif not fresh(quote, received):
             self.invalid = True
         else:
+            if self.interrupted_at is not None:
+                self.invalid |= received - self.interrupted_at >= FRESH
+                self.interrupted_at = None
             self.high = quote.mid if self.high is None else max(self.high, quote.mid)
             self.low = quote.mid if self.low is None else min(self.low, quote.mid)
+            self.last_valid = quote
         self.last = quote
 
     def close(self, time):
-        if self.invalid or not fresh(self.last, time):
+        valid = self.last_valid
+        if (self.invalid or not fresh(valid, time)
+                or (self.interrupted_at is not None and time - self.interrupted_at >= FRESH)):
             self.history.clear()
         else:
-            self.history.append(Bar(time, self.last.mid if self.high is None else self.high,
-                                    self.last.mid if self.low is None else self.low, self.last.mid))
+            self.history.append(Bar(time, valid.mid if self.high is None else self.high,
+                                    valid.mid if self.low is None else self.low, valid.mid))
         self.high = self.low = None
         self.invalid = False
 

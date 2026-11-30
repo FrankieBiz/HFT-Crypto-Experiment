@@ -11,6 +11,7 @@ from quant_common.serde import InputError, canonical_json
 from .data import read_quotes
 from .replay import BASE, SCENARIOS, replay
 
+EXPLORED_SESSIONS = frozenset({'2026-11-25', '2026-11-27'})
 
 def lower_bound(values, block, samples=10000):
     generator = random.Random(20261129)
@@ -57,6 +58,8 @@ def summarize(days, intervals=False):
 def cohort(kind, sessions, part):
     if kind != 'historical' or len(sessions) != 120:
         raise InputError('a registered study requires 120 historical sessions')
+    if any(session.day in EXPLORED_SESSIONS for session in sessions[40:]):
+        raise InputError('previously observed November 2026 sessions are development-only')
     return {'development': sessions[:40], 'validation': sessions[40:60], 'sealed': sessions[60:]}[part]
 
 

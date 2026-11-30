@@ -3,9 +3,9 @@
 2026-11-29 · Proposed research specification and build plan
 
 The repository implements historical intake, replay, sealed study release,
-live IEX observation, prospective feed and signal comparison, and a read-only
-Alpaca Paper status check. The real-data studies and an order-submitting paper
-adapter are pending.
+live IEX observation, prospective feed and signal comparison, and a gated
+[Alpaca Paper adapter](../operations/nvda-paper-runbook.md). The historical
+and prospective acceptance cohorts and real paper-account tests are pending.
 
 ## Objective
 
@@ -47,10 +47,18 @@ prices and size. The intraday strategy has no indicator state across sessions.
 Compute 15-second midquote OHLC bars on the exchange calendar's regular
 session grid. Use the last eligible quote received strictly before each
 boundary as the close. At equal receipt timestamps preserve recorded arrival
-order. A carried quote is eligible only within the freshness bound. Invalidate
-a window if any bar lacks a fresh close, the stream has a known gap, or an
-unresolved halt, invalid quote, or clock error affects it. Use only quotes
-visible as of each decision, with positive prices and sizes and bid below ask.
+order. A carried quote is eligible only within the freshness bound. Ignore
+brief locked or crossed updates for indicator history while the previous
+valid quote is fresh. Invalidate the bar when a lock or cross lasts a second,
+the close is stale, or an invalid condition, known gap, halt, or clock error
+affects it. Submit decisions only from the latest raw quote with positive
+prices and sizes and bid below ask. Locked and crossed quotes are ineligible
+for order pricing and simulated fills.
+
+Development reruns retained the trading thresholds. On November 25 and 27,
+SIP as the signal feed went from zero eligible decisions to 854/882 and
+680/761. IEX eligibility stayed at 659/882 and 593/761. All four reruns
+produced zero trades. Those two sessions are development-only.
 
 Evaluate on each bar close in two windows: 10 to 120 minutes after the
 regular open and 120 to 10 minutes before the regular close. Merge overlaps
@@ -99,8 +107,9 @@ the same setup is skipped.
   target or falls to the stop, or **180 seconds** after receipt of the first
   entry fill, whichever occurs first. Observe those triggers on quote/timer
   events. A stop or timeout is an instruction to attempt an exit. It does not
-  guarantee a fill or cap the loss. If the entry remainder is unresolved,
-  cancel it and reconcile before an exit that could double-count inventory.
+  guarantee a fill or cap the loss. While a paper order is unresolved, look
+  it up by client order ID. A pending IOC after eight seconds stops the
+  runner for operator review and cancellation if needed.
 - Normal exit is an IOC sell with a limit protecting against a two-increment
   drop from the current eligible bid. Retry up to two times at least one second
   apart, only after terminal confirmation and with fresh quotes, using the same
@@ -151,7 +160,7 @@ probe before freezing the experiment.
   overhead. Show a break-even cost per share and the expected fee for the
   actual intended size. These are scenarios, not measured costs. Keep fees,
   spreads and haircuts separately auditable.
-- **Paper adapter.** Alpaca Paper is the first planned integration. Use one
+- **Paper adapter.** Alpaca Paper is the implemented integration. Use one
   explicit paper host, paper-only configuration, read-only account and order
   reconciliation first, and no fallback host. Broker paper fills test plumbing
   and estimate operational timing. Alpaca describes simulated fills against
@@ -169,7 +178,7 @@ probe before freezing the experiment.
 | 2. Deterministic strategy | Python signal state and event-driven replay with separate admission and fill simulation. CLI consumes a manifest and produces decision, order, fill and P&L records. | Synthetic fixtures for signal pass, each veto, cost rejection, target/stop/expiry, exact boundary, time of day, partial fill and halt. Change future quotes and confirm prior decisions are identical. Repeat replay and compare result digests. |
 | 3. Economic gate | 120 eligible sessions split chronologically into 40 development, 20 validation and 60 sealed test sessions. The manifest locks the date ranges and the test before development. Any threshold change is a logged trial and only one frozen version enters the sealed test. | Compare to cash and a session/time-matched randomized-entry diagnostic using comparable sizing and risk limits. Report daily net P&L including no-trade days, number of attempts and completed trades, fill rates, turnover, net per share, drawdown and concentration. Use a predeclared moving-block bootstrap of daily net P&L with a five-session primary block and one- and ten-session sensitivity. Require a positive one-sided 95% lower bound versus cash, nonnegative stressed mean, no unresolved exposure and no risk-limit breaches. Report separately whether the median session met the 5–20 frequency target. Insufficient precision is inconclusive. |
 | 4. Prospective shadow | Reuse the identical strategy and risk code with live IEX input and no broker order transport. Record local receive timestamps, decisions and delayed SIP comparisons. | Freeze the next 20 eligible sessions. Compare clock/freshness, signal frequency and simulation outcomes to the sealed test. Drill stale feed, duplicate events, reconnect, sick clock and session-end recovery. |
-| 5. Paper rehearsal | Paper adapter, durable pre-submit journal, idempotent client order IDs, account reconciliation, kill control and operator runbook. | Only after separate authorization, verify account mode, order types, pacing, cash and risk budgets. Demonstrate restart mid-order, ambiguous submit, partial fill, cancel/fill race, rate limiting, kill and flatten. Any mismatch latches entry off until reconciled. Paper acceptance verifies the machinery. |
+| 5. Paper rehearsal | Paper adapter, durable pre-submit journal, idempotent client order IDs, account reconciliation, kill control and operator runbook. | After the evidence gates and operator authorization, verify account mode, order types, pacing, cash and risk budgets. Demonstrate restart mid-order, ambiguous submit, cancel/fill race, rate limiting, kill and flatten on paper. The order loop uses one whole share and refuses fractional reports. Paper acceptance verifies the machinery. |
 | 6. Live decision | Separate evidence review and access-path decision. | Consider only if economic and operational gates pass. Recheck broker-specific costs, latency, market-data rights, account/day-trading restrictions and regulatory obligations for the actual account. Keep live execution disabled unless explicitly authorized in that separate scope. |
 
 Use the existing repository's hashed input, experiment registry and durable

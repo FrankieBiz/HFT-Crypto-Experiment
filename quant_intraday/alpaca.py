@@ -44,14 +44,17 @@ def _opener(context):
     return urllib.request.build_opener(_NoRedirect(), urllib.request.HTTPSHandler(context=context))
 
 
-def environment_transport(*, attempts=5, pause=time.sleep, environ=None):
-    """Return `get(url)` authenticated with free Alpaca paper keys from the environment."""
-    environ = os.environ if environ is None else environ
+def authenticated_headers(environ):
     keys = [environ.get(name, '') for name in KEY_VARIABLES]
     if not all(keys):
         raise InputError('set APCA_API_KEY_ID and APCA_API_SECRET_KEY (free Alpaca paper-account keys)')
-    headers = {'APCA-API-KEY-ID': keys[0], 'APCA-API-SECRET-KEY': keys[1],
-               'Accept': 'application/json', 'User-Agent': 'hft-ibkr-research/1'}
+    return {'APCA-API-KEY-ID': keys[0], 'APCA-API-SECRET-KEY': keys[1],
+            'Accept': 'application/json', 'User-Agent': 'hft-ibkr-research/1'}
+
+
+def environment_transport(*, attempts=5, timeout=30, pause=time.sleep, environ=None):
+    """Return `get(url)` authenticated with Alpaca paper keys from the environment."""
+    headers = authenticated_headers(os.environ if environ is None else environ)
     opener = _opener(tls_context())
 
     def get(url):
@@ -61,12 +64,13 @@ def environment_transport(*, attempts=5, pause=time.sleep, environ=None):
         for attempt in range(attempts):
             last = attempt + 1 == attempts
             try:
-                with opener.open(urllib.request.Request(url, headers=headers), timeout=30) as response:
+                with opener.open(urllib.request.Request(url, headers=headers), timeout=timeout) as response:
                     body = response.read(MAX_RESPONSE + 1)
                 if len(body) > MAX_RESPONSE:
                     raise InputError('Alpaca response exceeds size limit')
                 return body
             except urllib.error.HTTPError as error:
+                error.close()
                 if error.code in RETRYABLE and not last:
                     pause(min(60, 2 ** (attempt + 1)))
                     continue
