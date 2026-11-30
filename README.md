@@ -7,11 +7,11 @@
 ## System Architecture
 
 ```text
-Historical Archives (.zip / .csv.gz)        Live Public WebSocket (24/7, $0 Read-Only)
-   │  SHA-256 verified concurrent fetch        │  wss://fstream.binance.com/stream
+Historical Archives (.zip / .csv.gz)        Live Public WebSockets (24/7, $0 Read-Only)
+   │  SHA-256 verified concurrent fetch        │  fstream.binance.com + data-stream.binance.vision
    ▼                                           ▼
 Rust Fixed-Point Ingestor (hft_cli)         Live Shadow Bridge (python/isonade/live_shadow.py)
-   │  1e-8 integer prices/lots (.htick)        │  Feeds live BBO & aggTrades into hft_cli live-paper
+   │  1e-8 integer prices/lots (.htick)        │  Feeds live BBO, Futures & Spot aggTrades into hft_cli
    ▼                                           ▼
 Causal Dataset & ML Trainer (train.py)      Compiled Rust Live Paper Engine (hft_core::sim)
    │  Train-only scaler -> Ridge/MLP/GBDT      │  Simulates GTX orders, q0 queue fills, cancel-race & $ P&L

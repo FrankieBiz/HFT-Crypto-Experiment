@@ -19,7 +19,7 @@ study-last-week: build
 	$(PYTHON) -m isonade.cli --preset bybit_last_week --pairs bybit_solusdt bybit_ethusdt bybit_btcusdt --report-name LAST_WEEK_REPORT.md --ollama-model llama3.2:latest
 
 live-shadow: build
-	$(PYTHON) -m isonade.live_shadow --target solusdc --leader solusdt --duration-sec 30 --model-json .research-output/models/solusdc/model.json
+	$(PYTHON) -m isonade.live_shadow --target btcusdc --duration-sec 30
 
 live-paper: build
-	$(PYTHON) -m isonade.live_shadow --target solusdc --leader solusdt --duration-sec 0 --model-json .research-output/models/solusdc/model.json --log-events
+	$(PYTHON) -m isonade.live_shadow --target btcusdc --duration-sec 0 --log-events

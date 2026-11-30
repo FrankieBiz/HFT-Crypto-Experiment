@@ -83,6 +83,11 @@ class LiveShadowState:
         self.basis_slow = 0.0
         self.has_basis = False
         self.last_basis_ms = 0
+        self.spot_price = 0.0
+        self.spot_ts_ms = 0
+        self.spot_basis_slow = 0.0
+        self.has_spot_basis = False
+        self.last_spot_basis_ms = 0
         self.hb_f = self.hs_f = self.hb_s = self.hs_s = 0.0
         self.last_hawkes_ms = 0
         self.ewma_var = 0.25
@@ -168,7 +173,31 @@ class LiveShadowState:
                     self.basis_slow += a * (log_b - self.basis_slow)
                     self.last_basis_ms = ts_ms
 
-    def on_trade(self, is_target: bool, price: float, qty: float, is_buyer_maker: bool, ts_ms: int) -> None:
+    def _update_spot_basis(self, ts_ms: int) -> None:
+        if self.t_bid <= 0 or self.spot_price <= 0.0:
+            return
+        t_mid = 0.5 * (self.t_bid + self.t_ask)
+        log_b = math.log(t_mid / self.spot_price)
+        if not self.has_spot_basis:
+            self.spot_basis_slow = log_b
+            self.has_spot_basis = True
+            self.last_spot_basis_ms = ts_ms
+        else:
+            dt = max(0, ts_ms - self.last_spot_basis_ms)
+            if dt > 0:
+                a = 1.0 - math.exp(-dt / 30000.0)
+                self.spot_basis_slow += a * (log_b - self.spot_basis_slow)
+                self.last_spot_basis_ms = ts_ms
+
+    def on_trade(
+        self,
+        is_target: bool,
+        price: float,
+        qty: float,
+        is_buyer_maker: bool,
+        ts_ms: int,
+        is_spot: bool = False,
+    ) -> None:
         if self.last_hawkes_ms > 0 and ts_ms >= self.last_hawkes_ms:
             dt = ts_ms - self.last_hawkes_ms
             self.hb_f = self._decay(self.hb_f, dt, 100.0)
@@ -177,13 +206,18 @@ class LiveShadowState:
             self.hs_s = self._decay(self.hs_s, dt, 1000.0)
         self.last_hawkes_ms = max(self.last_hawkes_ms, ts_ms)
         usd = max(1.0, price * qty)
-        w = max(0.15, min(4.0, math.log(1.0 + usd / 500.0))) * (1.1 if is_target else 1.0)
+        role_w = 1.1 if is_target else (0.9 if is_spot else 1.0)
+        w = max(0.15, min(4.0, math.log(1.0 + usd / 500.0))) * role_w
         if is_buyer_maker:
             self.hs_f += w
             self.hs_s += w
         else:
             self.hb_f += w
             self.hb_s += w
+        if is_spot and price > 0.0:
+            self.spot_price = price
+            self.spot_ts_ms = ts_ms
+            self._update_spot_basis(ts_ms)
 
     def shadow_decision(self, now_ms: int) -> dict[str, Any] | None:
         if not self.has_basis or self.t_bid <= 0 or self.l_bid <= 0:
@@ -197,6 +231,11 @@ class LiveShadowState:
         hs_f = self._decay(self.hs_f, dt_h, 100.0)
         hb_s = self._decay(self.hb_s, dt_h, 1000.0)
         hs_s = self._decay(self.hs_s, dt_h, 1000.0)
+
+        spot_disloc_bps = 0.0
+        if self.has_spot_basis and (now_ms - self.spot_ts_ms) <= 2000 and self.spot_price > 0.0:
+            spot_fair = self.spot_price * math.exp(self.spot_basis_slow)
+            spot_disloc_bps = ((spot_fair - t_mid) / t_mid) * 1e4
 
         feat = np.array(
             [
@@ -218,7 +257,7 @@ class LiveShadowState:
                 (hb_s - hs_s) / (hb_s + hs_s + 1e-6),
                 math.log(1.0 + hb_f + hs_f),
                 ((self.t_ask - self.t_bid) / t_mid) * 1e4,
-                0.0,
+                spot_disloc_bps,
                 math.sqrt(max(1e-6, self.ewma_var)),
             ],
             dtype=float,
@@ -429,8 +468,7 @@ class RustLivePaperBridge:
         return self.latest_snapshot
 
 
-def _build_paper_event(stream_name: str, is_target: bool, data: dict[str, Any], ev_ms: int) -> dict[str, Any] | None:
-    role = "target" if is_target else "leader"
+def _build_paper_event(stream_name: str, role: str, data: dict[str, Any], ev_ms: int) -> dict[str, Any] | None:
     if stream_name.endswith("@bookticker"):
         return {
             "type": "book",
@@ -456,8 +494,10 @@ def _build_paper_event(stream_name: str, is_target: bool, data: dict[str, Any], 
 
 
 async def run_live_shadow_async(
-    target_symbol: str = "solusdc",
-    leader_symbol: str = "solusdt",
+    target_symbol: str = "btcusdc",
+    leader_symbol: str | None = None,
+    spot_symbol: str | None = None,
+    include_spot: bool = True,
     duration_sec: int = 30,
     model_path: Path | None = None,
     strategy_path: Path | None = None,
@@ -475,13 +515,18 @@ async def run_live_shadow_async(
     import websockets  # type: ignore
 
     target_symbol = target_symbol.lower()
-    leader_symbol = leader_symbol.lower()
     spec = resolve_pair_spec(target_symbol)
+    leader_symbol = (leader_symbol or spec.leader_symbol).lower()
+    resolved_spot = (spot_symbol or spec.spot_symbol).lower() if include_spot else ""
 
     if strategy_path is None:
         default_strat = Path("configs") / f"{target_symbol}_hawkes_ml.strategy.json"
         if default_strat.exists():
             strategy_path = default_strat
+    if model_path is None:
+        default_model = Path(".research-output/models") / target_symbol / "model.json"
+        if default_model.exists():
+            model_path = default_model
 
     model_bundle = json.loads(model_path.read_text()) if model_path and model_path.exists() else None
     state = LiveShadowState(model_bundle=model_bundle)
@@ -494,16 +539,19 @@ async def run_live_shadow_async(
             f"{leader_symbol}@aggTrade",
         ]
     )
-    url = f"wss://fstream.binance.com/stream?streams={streams}"
+    fut_url = f"wss://fstream.binance.com/stream?streams={streams}"
+    spot_url = f"wss://data-stream.binance.vision/ws/{resolved_spot}@aggTrade" if resolved_spot else ""
 
     feed_delays_ms: deque[float] = deque(maxlen=10_000)
     proc_times_us: deque[float] = deque(maxlen=10_000)
     start_mono = time.monotonic()
     end_t = float("inf") if duration_sec <= 0 else start_mono + duration_sec
     events = 0
+    spot_events = 0
     reconnects = 0
     last_decision: dict[str, Any] | None = None
     stop_event = asyncio.Event()
+    proc_lock = asyncio.Lock()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         with contextlib.suppress(NotImplementedError, RuntimeError):
@@ -519,11 +567,13 @@ async def run_live_shadow_async(
         return {
             "target_symbol": target_symbol.upper(),
             "leader_symbol": leader_symbol.upper(),
+            "spot_symbol": resolved_spot.upper() if resolved_spot else None,
             "paper_engine": "rust_hft_cli" if use_rust else "python_signal_only",
             "model_loaded": model_bundle is not None,
             "strategy_loaded": bool(strategy_path and strategy_path.exists()),
             "simulated_rtt_ms": int(feed_latency_ms + order_latency_ms),
             "events_processed": events,
+            "spot_events_processed": spot_events,
             "reconnects": reconnects,
             "shadow_quotes_evaluated": state.shadow_quotes,
             "toxic_shield_triggers": state.toxic_pulls,
@@ -555,56 +605,74 @@ async def run_live_shadow_async(
         )
         await bridge.start()
 
-    backoff = 1.0
-    try:
+    async def process_msg(raw: str, is_spot_stream: bool) -> None:
+        nonlocal events, spot_events, last_decision
+        t0 = time.perf_counter_ns()
+        rx_ms = int(time.time() * 1000.0)
+        msg = json.loads(raw)
+        if is_spot_stream:
+            stream = f"{resolved_spot}@aggtrade"
+            data = msg
+            role = "spot"
+            is_target = False
+        else:
+            stream = str(msg.get("stream", "")).lower()
+            data = msg.get("data", {})
+            is_target = stream.startswith(f"{target_symbol}@")
+            role = "target" if is_target else "leader"
+
+        ev_ms = int(data.get("E", rx_ms))
+        if not is_spot_stream:
+            feed_delays_ms.append(float(rx_ms - ev_ms))
+
+        async with proc_lock:
+            if stream.endswith("@bookticker"):
+                state.on_book(
+                    is_target,
+                    float(data["b"]),
+                    float(data["B"]),
+                    float(data["a"]),
+                    float(data["A"]),
+                    ev_ms,
+                )
+            elif stream.endswith("@aggtrade"):
+                state.on_trade(
+                    is_target,
+                    float(data["p"]),
+                    float(data["q"]),
+                    bool(data["m"]),
+                    ev_ms,
+                    is_spot=is_spot_stream,
+                )
+
+            last_decision = state.shadow_decision(ev_ms)
+            if bridge is not None:
+                ev = _build_paper_event(stream, role, data, ev_ms)
+                if ev is not None:
+                    await bridge.send(ev)
+
+            proc_times_us.append((time.perf_counter_ns() - t0) / 1000.0)
+            events += 1
+            if is_spot_stream:
+                spot_events += 1
+
+    async def ws_worker(ws_url: str, is_spot_stream: bool) -> None:
+        nonlocal reconnects
+        backoff = 1.0
         while not stop_event.is_set() and time.monotonic() < end_t:
             try:
-                async with websockets.connect(url, ping_interval=20, open_timeout=15) as ws:
+                async with websockets.connect(ws_url, ping_interval=20, open_timeout=15) as ws:
                     backoff = 1.0
                     while not stop_event.is_set() and time.monotonic() < end_t:
-                        wait_s = min(1.0, max(0.05, end_t - time.monotonic())) if math.isfinite(end_t) else 1.0
+                        wait_s = min(0.5, max(0.05, end_t - time.monotonic())) if math.isfinite(end_t) else 0.5
                         try:
                             raw = await asyncio.wait_for(ws.recv(), timeout=wait_s)
                         except asyncio.TimeoutError:
-                            if bridge is not None:
-                                await bridge.send({"type": "clock", "ts_ms": int(time.time() * 1000.0)}, flush=True)
+                            if not is_spot_stream and bridge is not None:
+                                async with proc_lock:
+                                    await bridge.send({"type": "clock", "ts_ms": int(time.time() * 1000.0)}, flush=True)
                             continue
-
-                        t0 = time.perf_counter_ns()
-                        rx_ms = int(time.time() * 1000.0)
-                        msg = json.loads(raw)
-                        stream = str(msg.get("stream", "")).lower()
-                        data = msg.get("data", {})
-                        ev_ms = int(data.get("E", rx_ms))
-                        feed_delays_ms.append(float(rx_ms - ev_ms))
-                        is_target = stream.startswith(f"{target_symbol}@")
-
-                        if stream.endswith("@bookticker"):
-                            state.on_book(
-                                is_target,
-                                float(data["b"]),
-                                float(data["B"]),
-                                float(data["a"]),
-                                float(data["A"]),
-                                ev_ms,
-                            )
-                        elif stream.endswith("@aggtrade"):
-                            state.on_trade(
-                                is_target,
-                                float(data["p"]),
-                                float(data["q"]),
-                                bool(data["m"]),
-                                ev_ms,
-                            )
-
-                        last_decision = state.shadow_decision(ev_ms)
-                        if bridge is not None:
-                            ev = _build_paper_event(stream, is_target, data, ev_ms)
-                            if ev is not None:
-                                await bridge.send(ev)
-
-                        proc_times_us.append((time.perf_counter_ns() - t0) / 1000.0)
-                        events += 1
+                        await process_msg(raw, is_spot_stream)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -612,10 +680,22 @@ async def run_live_shadow_async(
                     break
                 reconnects += 1
                 if log_events:
-                    print(f"[WS RECONNECT #{reconnects}] {exc}", file=sys.stderr, flush=True)
+                    tag = "SPOT" if is_spot_stream else "FUT"
+                    print(f"[{tag} WS RECONNECT #{reconnects}] {exc}", file=sys.stderr, flush=True)
                 await asyncio.sleep(min(backoff, max(0.1, end_t - time.monotonic())) if math.isfinite(end_t) else backoff)
                 backoff = min(15.0, backoff * 2.0)
+
+    workers = [asyncio.create_task(ws_worker(fut_url, False))]
+    if spot_url:
+        workers.append(asyncio.create_task(ws_worker(spot_url, True)))
+
+    try:
+        await asyncio.gather(*workers)
     finally:
+        for w in workers:
+            if not w.done():
+                w.cancel()
+        await asyncio.gather(*workers, return_exceptions=True)
         for sig in (signal.SIGINT, signal.SIGTERM):
             with contextlib.suppress(NotImplementedError, RuntimeError):
                 loop.remove_signal_handler(sig)
@@ -638,10 +718,12 @@ def main() -> None:
     import argparse
 
     p = argparse.ArgumentParser(description="Read-only public WebSocket shadow & paper-trading engine (no live orders)")
-    p.add_argument("--target", default="solusdc")
-    p.add_argument("--leader", default="solusdt")
+    p.add_argument("--target", default="btcusdc")
+    p.add_argument("--leader", default=None)
+    p.add_argument("--spot", default=None)
+    p.add_argument("--no-spot", action="store_true")
     p.add_argument("--duration-sec", type=int, default=30, help="Run duration in seconds (<= 0 runs continuously 24/7)")
-    p.add_argument("--model-json", type=Path, default=Path(".research-output/models/solusdc/model.json"))
+    p.add_argument("--model-json", type=Path, default=None)
     p.add_argument("--strategy-json", type=Path, default=None)
     p.add_argument("--hft-cli", type=Path, default=Path("target/release/hft_cli"))
     p.add_argument("--out-dir", type=Path, default=Path(".research-output/live"))
@@ -660,6 +742,8 @@ def main() -> None:
             run_live_shadow_async(
                 target_symbol=args.target,
                 leader_symbol=args.leader,
+                spot_symbol=args.spot,
+                include_spot=not args.no_spot,
                 duration_sec=args.duration_sec,
                 model_path=args.model_json,
                 strategy_path=args.strategy_json,

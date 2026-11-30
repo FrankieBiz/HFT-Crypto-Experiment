@@ -24,6 +24,8 @@ def test_live_shadow_state_updates_and_evaluates_offline() -> None:
     # Leader jumps +20 bps while target lags -> positive alpha_bps and toxic pull check
     st.on_book(False, 100.25, 10.0, 100.35, 1.0, 1010)
     st.on_trade(False, 100.35, 50.0, False, 1011)
+    st.on_trade(False, 100.35, 25.0, False, 1011, is_spot=True)
+    assert st.has_spot_basis is True
     dec = st.shadow_decision(1012)
     assert dec is not None
     assert dec["alpha_bps"] > 0.0
