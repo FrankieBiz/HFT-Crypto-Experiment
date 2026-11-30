@@ -1,15 +1,22 @@
-"""Read-only public Binance Futures WebSocket shadow-paper engine (no API keys, no live orders)."""
+"""Read-only public Binance Futures WebSocket shadow & paper-trading runner (no API keys, no live orders)."""
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import math
+import signal
+import sys
 import time
+from collections import deque
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+from .fetch import PAIR_SPECS, PairSpec
 
 
 def _eval_model(bundle: dict[str, Any], raw_feat: np.ndarray) -> tuple[float, float]:
@@ -237,16 +244,245 @@ class LiveShadowState:
         }
 
 
+def resolve_pair_spec(target_symbol: str) -> PairSpec:
+    key = target_symbol.lower()
+    if key in PAIR_SPECS:
+        return PAIR_SPECS[key]
+    return PairSpec(
+        name=key,
+        target_symbol=target_symbol.upper(),
+        leader_symbol=target_symbol.upper(),
+        spot_symbol=target_symbol.upper(),
+        tick_size="0.001",
+        lot_size="0.01",
+        order_notional_usd=1000.0,
+        max_pos_notional_usd=4000.0,
+    )
+
+
+def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, indent=2))
+    tmp.replace(path)
+
+
+class RustLivePaperBridge:
+    """Async bridge driving compiled Rust `hft_cli live-paper` for fill/P&L simulation."""
+
+    def __init__(
+        self,
+        hft_cli_bin: Path,
+        spec: PairSpec,
+        strategy_path: Path | None,
+        model_path: Path | None,
+        feed_latency_ms: int = 5,
+        order_latency_ms: int = 5,
+        cancel_latency_ms: int = 5,
+        capital_usd: float = 25_000.0,
+        max_daily_loss_usd: float = 500.0,
+        snapshot_interval_ms: int = 1_000,
+        fills_log_path: Path | None = None,
+        status_path: Path | None = None,
+        log_events: bool = False,
+        telemetry_fn: Any = None,
+    ) -> None:
+        self.hft_cli_bin = hft_cli_bin
+        self.spec = spec
+        self.strategy_path = strategy_path
+        self.model_path = model_path
+        self.feed_latency_ms = feed_latency_ms
+        self.order_latency_ms = order_latency_ms
+        self.cancel_latency_ms = cancel_latency_ms
+        self.capital_usd = capital_usd
+        self.max_daily_loss_usd = max_daily_loss_usd
+        self.snapshot_interval_ms = snapshot_interval_ms
+        self.fills_log_path = fills_log_path
+        self.status_path = status_path
+        self.log_events = log_events
+        self.telemetry_fn = telemetry_fn
+        self.proc: asyncio.subprocess.Process | None = None
+        self._reader_task: asyncio.Task[None] | None = None
+        self.latest_snapshot: dict[str, Any] | None = None
+        self.recent_fills: deque[dict[str, Any]] = deque(maxlen=50)
+        self._pending_writes = 0
+
+    async def start(self) -> None:
+        cmd = [
+            str(self.hft_cli_bin),
+            "live-paper",
+            "--tick-size",
+            self.spec.tick_size,
+            "--lot-size",
+            self.spec.lot_size,
+            "--feed-latency-ms",
+            str(self.feed_latency_ms),
+            "--order-latency-ms",
+            str(self.order_latency_ms),
+            "--cancel-latency-ms",
+            str(self.cancel_latency_ms),
+            "--maker-bps",
+            str(self.spec.default_maker_bps),
+            "--taker-bps",
+            str(self.spec.default_taker_bps),
+            "--capital-usd",
+            str(self.capital_usd),
+            "--max-pos-usd",
+            str(self.spec.max_pos_notional_usd),
+            "--max-order-usd",
+            str(self.spec.order_notional_usd),
+            "--max-daily-loss-usd",
+            str(self.max_daily_loss_usd),
+            "--snapshot-interval-ms",
+            str(self.snapshot_interval_ms),
+        ]
+        if self.strategy_path and self.strategy_path.exists():
+            cmd.extend(["--strategy-json", str(self.strategy_path)])
+        if self.model_path and self.model_path.exists():
+            cmd.extend(["--model-json", str(self.model_path)])
+
+        self.proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            limit=1024 * 1024,
+        )
+        self._reader_task = asyncio.create_task(self._read_loop())
+
+    async def _read_loop(self) -> None:
+        assert self.proc is not None and self.proc.stdout is not None
+        fills_fh = None
+        if self.fills_log_path is not None:
+            self.fills_log_path.parent.mkdir(parents=True, exist_ok=True)
+            fills_fh = self.fills_log_path.open("a", encoding="utf-8")
+        try:
+            while True:
+                raw = await self.proc.stdout.readline()
+                if not raw:
+                    break
+                msg = json.loads(raw.decode("utf-8"))
+                mtype = msg.get("type")
+                data = msg.get("data")
+                if mtype == "fill" and isinstance(data, dict):
+                    self.recent_fills.append(data)
+                    if fills_fh is not None:
+                        fills_fh.write(json.dumps(data) + "\n")
+                        fills_fh.flush()
+                    if self.log_events:
+                        print(
+                            f"[FILL] {data['side']} {data['qty']:.4f} @ {data['price_usd']:.4f} "
+                            f"fee=${data['fee_usd']:.4f} pos={data['position_after']:.4f} "
+                            f"net_pnl=${data['net_pnl_usd']:+.4f}",
+                            file=sys.stderr,
+                            flush=True,
+                        )
+                elif mtype == "snapshot" and isinstance(data, dict):
+                    self.latest_snapshot = data
+                    if self.status_path is not None:
+                        extra = self.telemetry_fn() if self.telemetry_fn else {}
+                        payload = {
+                            **extra,
+                            "updated_utc": datetime.now(timezone.utc).isoformat(),
+                            "paper": data,
+                            "recent_fills": list(self.recent_fills),
+                        }
+                        _atomic_write_json(self.status_path, payload)
+                    if self.log_events:
+                        print(
+                            f"[PAPER] mid={data['target_mid']:.4f} pos={data['position_qty']:.4f} "
+                            f"fills={data['fills_total']} open={data['open_orders']} "
+                            f"eq=${data['equity_usd']:.2f} pnl=${data['net_pnl_usd']:+.4f}",
+                            file=sys.stderr,
+                            flush=True,
+                        )
+        finally:
+            if fills_fh is not None:
+                fills_fh.close()
+
+    async def send(self, event: dict[str, Any], flush: bool = False) -> None:
+        if self.proc is None or self.proc.stdin is None or self.proc.returncode is not None:
+            return
+        line = (json.dumps(event, separators=(",", ":")) + "\n").encode("utf-8")
+        self.proc.stdin.write(line)
+        self._pending_writes += 1
+        if flush or self._pending_writes >= 32:
+            await self.proc.stdin.drain()
+            self._pending_writes = 0
+
+    async def close(self) -> dict[str, Any] | None:
+        if self.proc is None:
+            return self.latest_snapshot
+        if self.proc.stdin is not None and not self.proc.stdin.is_closing():
+            with contextlib.suppress(Exception):
+                await self.proc.stdin.drain()
+                self.proc.stdin.write_eof()
+                self.proc.stdin.close()
+        if self._reader_task is not None:
+            await self._reader_task
+        rc = await self.proc.wait()
+        if rc != 0:
+            err_txt = ""
+            if self.proc.stderr is not None:
+                err_txt = (await self.proc.stderr.read()).decode("utf-8", errors="replace")
+            raise RuntimeError(f"hft_cli live-paper exited with code {rc}: {err_txt}")
+        return self.latest_snapshot
+
+
+def _build_paper_event(stream_name: str, is_target: bool, data: dict[str, Any], ev_ms: int) -> dict[str, Any] | None:
+    role = "target" if is_target else "leader"
+    if stream_name.endswith("@bookticker"):
+        return {
+            "type": "book",
+            "stream": role,
+            "ts_engine_ms": ev_ms,
+            "ts_feed_ms": ev_ms,
+            "bid": str(data["b"]),
+            "bid_qty": str(data["B"]),
+            "ask": str(data["a"]),
+            "ask_qty": str(data["A"]),
+        }
+    if stream_name.endswith("@aggtrade"):
+        return {
+            "type": "trade",
+            "stream": role,
+            "ts_engine_ms": ev_ms,
+            "ts_feed_ms": ev_ms,
+            "price": str(data["p"]),
+            "qty": str(data["q"]),
+            "is_buyer_maker": bool(data["m"]),
+        }
+    return None
+
+
 async def run_live_shadow_async(
     target_symbol: str = "solusdc",
     leader_symbol: str = "solusdt",
     duration_sec: int = 30,
     model_path: Path | None = None,
+    strategy_path: Path | None = None,
+    hft_cli_bin: Path | None = Path("target/release/hft_cli"),
+    out_dir: Path = Path(".research-output/live"),
+    feed_latency_ms: int = 5,
+    order_latency_ms: int = 5,
+    cancel_latency_ms: int = 5,
+    capital_usd: float = 25_000.0,
+    max_daily_loss_usd: float = 500.0,
+    snapshot_interval_ms: int = 1_000,
+    enable_rust_paper: bool = True,
+    log_events: bool = False,
 ) -> dict[str, Any]:
     import websockets  # type: ignore
 
     target_symbol = target_symbol.lower()
     leader_symbol = leader_symbol.lower()
+    spec = resolve_pair_spec(target_symbol)
+
+    if strategy_path is None:
+        default_strat = Path("configs") / f"{target_symbol}_hawkes_ml.strategy.json"
+        if default_strat.exists():
+            strategy_path = default_strat
+
     model_bundle = json.loads(model_path.read_text()) if model_path and model_path.exists() else None
     state = LiveShadowState(model_bundle=model_bundle)
 
@@ -260,72 +496,187 @@ async def run_live_shadow_async(
     )
     url = f"wss://fstream.binance.com/stream?streams={streams}"
 
-    feed_delays_ms: list[float] = []
-    proc_times_us: list[float] = []
-    end_t = time.monotonic() + duration_sec
+    feed_delays_ms: deque[float] = deque(maxlen=10_000)
+    proc_times_us: deque[float] = deque(maxlen=10_000)
+    start_mono = time.monotonic()
+    end_t = float("inf") if duration_sec <= 0 else start_mono + duration_sec
     events = 0
-    last_decision = None
+    reconnects = 0
+    last_decision: dict[str, Any] | None = None
+    stop_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        with contextlib.suppress(NotImplementedError, RuntimeError):
+            loop.add_signal_handler(sig, stop_event.set)
 
-    async with websockets.connect(url, ping_interval=20) as ws:
-        while time.monotonic() < end_t:
-            raw = await asyncio.wait_for(ws.recv(), timeout=10.0)
-            t0 = time.perf_counter_ns()
-            rx_ms = int(time.time() * 1000.0)
-            msg = json.loads(raw)
-            stream = str(msg.get("stream", "")).lower()
-            data = msg.get("data", {})
-            ev_ms = int(data.get("E", rx_ms))
-            feed_delays_ms.append(float(rx_ms - ev_ms))
-            is_target = stream.startswith(f"{target_symbol}@")
+    use_rust = bool(enable_rust_paper and hft_cli_bin is not None and hft_cli_bin.exists())
+    status_path = out_dir / f"{target_symbol}_status.json"
+    fills_path = out_dir / f"{target_symbol}_fills.jsonl"
 
-            if stream.endswith("@bookticker"):
-                state.on_book(
-                    is_target,
-                    float(data["b"]),
-                    float(data["B"]),
-                    float(data["a"]),
-                    float(data["A"]),
-                    ev_ms,
-                )
-            elif stream.endswith("@aggtrade"):
-                state.on_trade(
-                    is_target,
-                    float(data["p"]),
-                    float(data["q"]),
-                    bool(data["m"]),
-                    ev_ms,
-                )
-            last_decision = state.shadow_decision(ev_ms)
-            proc_times_us.append((time.perf_counter_ns() - t0) / 1000.0)
-            events += 1
+    def telemetry_snapshot() -> dict[str, Any]:
+        fd = sorted(feed_delays_ms)
+        pt = sorted(proc_times_us)
+        return {
+            "target_symbol": target_symbol.upper(),
+            "leader_symbol": leader_symbol.upper(),
+            "paper_engine": "rust_hft_cli" if use_rust else "python_signal_only",
+            "model_loaded": model_bundle is not None,
+            "strategy_loaded": bool(strategy_path and strategy_path.exists()),
+            "simulated_rtt_ms": int(feed_latency_ms + order_latency_ms),
+            "events_processed": events,
+            "reconnects": reconnects,
+            "shadow_quotes_evaluated": state.shadow_quotes,
+            "toxic_shield_triggers": state.toxic_pulls,
+            "uptime_sec": round(time.monotonic() - start_mono, 2),
+            "feed_clock_skew_plus_net_p50_ms": fd[len(fd) // 2] if fd else 0.0,
+            "proc_p50_us": pt[len(pt) // 2] if pt else 0.0,
+            "proc_p99_us": pt[(len(pt) * 99) // 100] if pt else 0.0,
+            "last_shadow_decision": last_decision,
+        }
 
-    feed_delays_ms.sort()
-    proc_times_us.sort()
-    return {
-        "target_symbol": target_symbol.upper(),
-        "leader_symbol": leader_symbol.upper(),
-        "model_loaded": model_bundle is not None,
-        "events_processed": events,
-        "shadow_quotes_evaluated": state.shadow_quotes,
-        "toxic_shield_triggers": state.toxic_pulls,
-        "duration_sec": duration_sec,
-        "feed_clock_skew_plus_net_p50_ms": feed_delays_ms[len(feed_delays_ms) // 2] if feed_delays_ms else 0.0,
-        "proc_p50_us": proc_times_us[len(proc_times_us) // 2] if proc_times_us else 0.0,
-        "proc_p99_us": proc_times_us[(len(proc_times_us) * 99) // 100] if proc_times_us else 0.0,
-        "last_shadow_decision": last_decision,
-    }
+    bridge: RustLivePaperBridge | None = None
+    if use_rust:
+        assert hft_cli_bin is not None
+        bridge = RustLivePaperBridge(
+            hft_cli_bin=hft_cli_bin,
+            spec=spec,
+            strategy_path=strategy_path,
+            model_path=model_path,
+            feed_latency_ms=feed_latency_ms,
+            order_latency_ms=order_latency_ms,
+            cancel_latency_ms=cancel_latency_ms,
+            capital_usd=capital_usd,
+            max_daily_loss_usd=max_daily_loss_usd,
+            snapshot_interval_ms=snapshot_interval_ms,
+            fills_log_path=fills_path,
+            status_path=status_path,
+            log_events=log_events,
+            telemetry_fn=telemetry_snapshot,
+        )
+        await bridge.start()
+
+    backoff = 1.0
+    try:
+        while not stop_event.is_set() and time.monotonic() < end_t:
+            try:
+                async with websockets.connect(url, ping_interval=20, open_timeout=15) as ws:
+                    backoff = 1.0
+                    while not stop_event.is_set() and time.monotonic() < end_t:
+                        wait_s = min(1.0, max(0.05, end_t - time.monotonic())) if math.isfinite(end_t) else 1.0
+                        try:
+                            raw = await asyncio.wait_for(ws.recv(), timeout=wait_s)
+                        except asyncio.TimeoutError:
+                            if bridge is not None:
+                                await bridge.send({"type": "clock", "ts_ms": int(time.time() * 1000.0)}, flush=True)
+                            continue
+
+                        t0 = time.perf_counter_ns()
+                        rx_ms = int(time.time() * 1000.0)
+                        msg = json.loads(raw)
+                        stream = str(msg.get("stream", "")).lower()
+                        data = msg.get("data", {})
+                        ev_ms = int(data.get("E", rx_ms))
+                        feed_delays_ms.append(float(rx_ms - ev_ms))
+                        is_target = stream.startswith(f"{target_symbol}@")
+
+                        if stream.endswith("@bookticker"):
+                            state.on_book(
+                                is_target,
+                                float(data["b"]),
+                                float(data["B"]),
+                                float(data["a"]),
+                                float(data["A"]),
+                                ev_ms,
+                            )
+                        elif stream.endswith("@aggtrade"):
+                            state.on_trade(
+                                is_target,
+                                float(data["p"]),
+                                float(data["q"]),
+                                bool(data["m"]),
+                                ev_ms,
+                            )
+
+                        last_decision = state.shadow_decision(ev_ms)
+                        if bridge is not None:
+                            ev = _build_paper_event(stream, is_target, data, ev_ms)
+                            if ev is not None:
+                                await bridge.send(ev)
+
+                        proc_times_us.append((time.perf_counter_ns() - t0) / 1000.0)
+                        events += 1
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                if stop_event.is_set() or time.monotonic() >= end_t:
+                    break
+                reconnects += 1
+                if log_events:
+                    print(f"[WS RECONNECT #{reconnects}] {exc}", file=sys.stderr, flush=True)
+                await asyncio.sleep(min(backoff, max(0.1, end_t - time.monotonic())) if math.isfinite(end_t) else backoff)
+                backoff = min(15.0, backoff * 2.0)
+    finally:
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            with contextlib.suppress(NotImplementedError, RuntimeError):
+                loop.remove_signal_handler(sig)
+        paper_snap = await bridge.close() if bridge is not None else None
+
+    result = telemetry_snapshot()
+    result["duration_sec"] = duration_sec
+    if paper_snap is not None:
+        result["paper"] = paper_snap
+        result["recent_fills"] = list(bridge.recent_fills) if bridge is not None else []
+        result["status_file"] = str(status_path)
+        result["fills_file"] = str(fills_path)
+    else:
+        _atomic_write_json(status_path, {**result, "updated_utc": datetime.now(timezone.utc).isoformat()})
+        result["status_file"] = str(status_path)
+    return result
 
 
 def main() -> None:
     import argparse
 
-    p = argparse.ArgumentParser(description="Read-only public WebSocket shadow observer (no orders)")
+    p = argparse.ArgumentParser(description="Read-only public WebSocket shadow & paper-trading engine (no live orders)")
     p.add_argument("--target", default="solusdc")
     p.add_argument("--leader", default="solusdt")
-    p.add_argument("--duration-sec", type=int, default=30)
+    p.add_argument("--duration-sec", type=int, default=30, help="Run duration in seconds (<= 0 runs continuously 24/7)")
     p.add_argument("--model-json", type=Path, default=Path(".research-output/models/solusdc/model.json"))
+    p.add_argument("--strategy-json", type=Path, default=None)
+    p.add_argument("--hft-cli", type=Path, default=Path("target/release/hft_cli"))
+    p.add_argument("--out-dir", type=Path, default=Path(".research-output/live"))
+    p.add_argument("--feed-latency-ms", type=int, default=5)
+    p.add_argument("--order-latency-ms", type=int, default=5)
+    p.add_argument("--cancel-latency-ms", type=int, default=5)
+    p.add_argument("--capital-usd", type=float, default=25_000.0)
+    p.add_argument("--max-daily-loss-usd", type=float, default=500.0)
+    p.add_argument("--snapshot-interval-ms", type=int, default=1_000)
+    p.add_argument("--no-rust", action="store_true")
+    p.add_argument("--log-events", action="store_true")
     args = p.parse_args()
-    res = asyncio.run(run_live_shadow_async(args.target, args.leader, args.duration_sec, args.model_json))
+
+    try:
+        res = asyncio.run(
+            run_live_shadow_async(
+                target_symbol=args.target,
+                leader_symbol=args.leader,
+                duration_sec=args.duration_sec,
+                model_path=args.model_json,
+                strategy_path=args.strategy_json,
+                hft_cli_bin=args.hft_cli,
+                out_dir=args.out_dir,
+                feed_latency_ms=args.feed_latency_ms,
+                order_latency_ms=args.order_latency_ms,
+                cancel_latency_ms=args.cancel_latency_ms,
+                capital_usd=args.capital_usd,
+                max_daily_loss_usd=args.max_daily_loss_usd,
+                snapshot_interval_ms=args.snapshot_interval_ms,
+                enable_rust_paper=not args.no_rust,
+                log_events=args.log_events,
+            )
+        )
+    except KeyboardInterrupt:
+        return
     print(json.dumps(res, indent=2))
 
 

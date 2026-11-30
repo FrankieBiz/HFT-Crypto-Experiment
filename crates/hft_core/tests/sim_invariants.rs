@@ -1,6 +1,6 @@
 use hft_core::features::FeatureEngine;
 use hft_core::risk::RiskConfig;
-use hft_core::sim::{run_simulation, ClientCommand, HftStrategy, SimConfig, StrategyContext};
+use hft_core::sim::{run_simulation, ClientCommand, HftStrategy, SimConfig, SimEngine, StrategyContext};
 use hft_core::types::{FeeSchedule, OrderKind, Side, StreamId, TapeHeader, TickRecord, SCALE};
 
 fn make_quote(ts_ex: i64, ts_fd: i64, seq: u64, stream: StreamId, bid: i64, bq: i64, ask: i64, aq: i64) -> TickRecord {
@@ -269,4 +269,50 @@ fn cancel_all_cancels_inflight_submits_before_exchange_arrival() {
     let sum = run_simulation(&hdr, &records, &sim_cfg, &RiskConfig::default(), &mut strat);
     assert_eq!(sum.orders_submitted, 1);
     assert_eq!(sum.fills_total, 0);
+}
+
+#[test]
+fn streaming_live_engine_emits_exact_fills_and_clamps_out_of_order_ticks() {
+    let records = vec![
+        make_quote(1000, 1000, 1, StreamId::LeaderQuote, 100 * SCALE, 5 * SCALE, 101 * SCALE, 5 * SCALE),
+        // Simulated 2ms out-of-order timestamp between WebSocket shards (998 < 1000)
+        make_quote(998, 998, 2, StreamId::TargetQuote, 100 * SCALE, 5 * SCALE, 100 * SCALE + 50_000_000, 5 * SCALE),
+        make_trade(1020, 1020, 3, StreamId::TargetTrade, 100 * SCALE, 6 * SCALE, true),
+        make_quote(1050, 1050, 4, StreamId::TargetQuote, 100 * SCALE + 40_000_000, 5 * SCALE, 100 * SCALE + 80_000_000, 5 * SCALE),
+    ];
+    let hdr = test_header(&records);
+    let sim_cfg = SimConfig {
+        feed_latency_ms: 0,
+        order_latency_ms: 5,
+        cancel_latency_ms: 5,
+        taker_slippage_bps: 0.0,
+        cancel_ahead_ratio: 0.0,
+        fees: FeeSchedule { maker_bps: 0.0, taker_bps: 4.0 },
+    };
+    let mut strat = ScriptedOnceStrategy {
+        submitted: false,
+        cancelled: false,
+        submit_at_ms: 1000,
+        cancel_at_ms: 0,
+        side: Side::Buy,
+        kind: OrderKind::PostOnlyLimit,
+        price_e8: 100 * SCALE,
+        qty_e8: SCALE,
+    };
+    let mut engine = SimEngine::new(hdr, sim_cfg, RiskConfig::default(), true);
+    let mut fills = Vec::new();
+    for rec in records {
+        engine.step_live_tick(rec, &mut strat);
+        fills.extend(engine.drain_fills());
+    }
+    assert_eq!(fills.len(), 1);
+    assert_eq!(fills[0].price_usd, 100.0);
+    assert_eq!(fills[0].qty, 1.0);
+    assert!(fills[0].is_maker);
+
+    let snap = engine.snapshot();
+    assert_eq!(snap.fills_total, 1);
+    assert!((snap.position_qty - 1.0).abs() < 1e-9);
+    // Bought 1 @ 100.0, marked at exit best bid 100.4 -> +$0.40 unrealized net P&L
+    assert!((snap.net_pnl_usd - 0.40).abs() < 1e-6, "got {}", snap.net_pnl_usd);
 }

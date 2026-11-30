@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::{BufWriter, Write};
+use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -10,9 +10,9 @@ use hft_core::features::{FeatureEngine, FEATURE_NAMES, NUM_FEATURES};
 use hft_core::ingest::{ingest_to_htick, read_htick_tape, IngestSpec};
 use hft_core::model::ModelBundle;
 use hft_core::risk::RiskConfig;
-use hft_core::sim::{run_simulation, SimConfig};
-use hft_core::strategy::{AnyStrategy, StrategyConfig};
-use hft_core::types::{parse_fixed_e8, BookState, FeeSchedule, StreamId};
+use hft_core::sim::{run_simulation, SimConfig, SimEngine};
+use hft_core::strategy::{AnyStrategy, HawkesHybridConfig, StrategyConfig};
+use hft_core::types::{parse_fixed_e8, BookState, FeeSchedule, StreamId, TapeHeader, TickRecord};
 
 #[derive(Parser)]
 #[command(name = "hft-cli", about = "Isonade Institutional HFT Replay & Research CLI")]
@@ -123,6 +123,42 @@ enum Commands {
         #[arg(long)]
         model_json: Option<PathBuf>,
     },
+    LivePaper {
+        #[arg(long, default_value = "0.001")]
+        tick_size: String,
+        #[arg(long, default_value = "0.01")]
+        lot_size: String,
+        #[arg(long)]
+        strategy_json: Option<PathBuf>,
+        #[arg(long)]
+        model_json: Option<PathBuf>,
+        #[arg(long, default_value_t = 5)]
+        feed_latency_ms: i64,
+        #[arg(long, default_value_t = 5)]
+        order_latency_ms: i64,
+        #[arg(long, default_value_t = 5)]
+        cancel_latency_ms: i64,
+        #[arg(long, default_value_t = 0.0)]
+        maker_bps: f64,
+        #[arg(long, default_value_t = 4.0)]
+        taker_bps: f64,
+        #[arg(long, default_value_t = 0.25)]
+        taker_slippage_bps: f64,
+        #[arg(long, default_value_t = 0.0)]
+        cancel_ahead_ratio: f64,
+        #[arg(long, default_value_t = 25_000.0)]
+        capital_usd: f64,
+        #[arg(long, default_value_t = 4_000.0)]
+        max_pos_usd: f64,
+        #[arg(long, default_value_t = 1_000.0)]
+        max_order_usd: f64,
+        #[arg(long, default_value_t = 500.0)]
+        max_daily_loss_usd: f64,
+        #[arg(long, default_value_t = 40)]
+        max_orders_per_sec: usize,
+        #[arg(long, default_value_t = 1_000)]
+        snapshot_interval_ms: i64,
+    },
 }
 
 fn main() {
@@ -229,6 +265,43 @@ fn main() {
             strategy_json,
             model_json,
         } => run_bench(tape, strategy_json, model_json),
+        Commands::LivePaper {
+            tick_size,
+            lot_size,
+            strategy_json,
+            model_json,
+            feed_latency_ms,
+            order_latency_ms,
+            cancel_latency_ms,
+            maker_bps,
+            taker_bps,
+            taker_slippage_bps,
+            cancel_ahead_ratio,
+            capital_usd,
+            max_pos_usd,
+            max_order_usd,
+            max_daily_loss_usd,
+            max_orders_per_sec,
+            snapshot_interval_ms,
+        } => run_live_paper(
+            tick_size,
+            lot_size,
+            strategy_json,
+            model_json,
+            feed_latency_ms,
+            order_latency_ms,
+            cancel_latency_ms,
+            maker_bps,
+            taker_bps,
+            taker_slippage_bps,
+            cancel_ahead_ratio,
+            capital_usd,
+            max_pos_usd,
+            max_order_usd,
+            max_daily_loss_usd,
+            max_orders_per_sec,
+            snapshot_interval_ms,
+        ),
     };
 
     if let Err(err) = res {
@@ -552,5 +625,255 @@ fn run_bench(
         "fills_total": summary.fills_total,
     });
     println!("{}", serde_json::to_string_pretty(&report).unwrap());
+    Ok(())
+}
+
+fn json_fixed_e8(v: &serde_json::Value, key: &str) -> Result<i64, String> {
+    match v.get(key) {
+        Some(serde_json::Value::String(s)) => parse_fixed_e8(s),
+        Some(serde_json::Value::Number(n)) => parse_fixed_e8(&n.to_string()),
+        _ => Err(format!("missing or invalid numeric field '{key}'")),
+    }
+}
+
+fn emit_fills(
+    out: &mut BufWriter<std::io::StdoutLock<'_>>,
+    engine: &mut SimEngine,
+) -> Result<bool, String> {
+    let fills = engine.drain_fills();
+    let had_fills = !fills.is_empty();
+    for fill in fills {
+        let msg = serde_json::json!({
+            "type": "fill",
+            "data": fill,
+        });
+        writeln!(out, "{msg}").map_err(|e| e.to_string())?;
+    }
+    Ok(had_fills)
+}
+
+fn emit_snapshot(
+    out: &mut BufWriter<std::io::StdoutLock<'_>>,
+    engine: &SimEngine,
+) -> Result<(), String> {
+    let msg = serde_json::json!({
+        "type": "snapshot",
+        "data": engine.snapshot(),
+    });
+    writeln!(out, "{msg}").map_err(|e| e.to_string())
+}
+
+fn flush_live_outputs(
+    out: &mut BufWriter<std::io::StdoutLock<'_>>,
+    engine: &mut SimEngine,
+    now_ms: i64,
+    snapshot_interval_ms: i64,
+    last_snapshot_ms: &mut i64,
+    force_snapshot: bool,
+) -> Result<(), String> {
+    let had_fills = emit_fills(out, engine)?;
+    let due_snap = force_snapshot
+        || (snapshot_interval_ms > 0
+            && (*last_snapshot_ms == 0 || now_ms - *last_snapshot_ms >= snapshot_interval_ms));
+    if due_snap {
+        emit_snapshot(out, engine)?;
+        *last_snapshot_ms = now_ms;
+    }
+    if had_fills || due_snap {
+        out.flush().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn parse_live_tick(
+    kind: &str,
+    v: &serde_json::Value,
+    auto_seq: &mut u64,
+) -> Result<TickRecord, String> {
+    let stream_name = v.get("stream").and_then(|x| x.as_str()).unwrap_or("");
+    let stream_id = match (kind, stream_name) {
+        ("book", "target") => StreamId::TargetQuote,
+        ("book", "leader") => StreamId::LeaderQuote,
+        ("trade", "target") => StreamId::TargetTrade,
+        ("trade", "leader") => StreamId::LeaderTrade,
+        ("trade", "spot") => StreamId::SpotTrade,
+        _ => return Err(format!("invalid {kind} stream '{stream_name}'")),
+    };
+    *auto_seq += 1;
+    let ts_engine_ms = v
+        .get("ts_engine_ms")
+        .and_then(|x| x.as_i64())
+        .ok_or_else(|| "missing ts_engine_ms".to_string())?;
+    let ts_feed_ms = v
+        .get("ts_feed_ms")
+        .and_then(|x| x.as_i64())
+        .unwrap_or(ts_engine_ms);
+    let seq_id = v.get("seq_id").and_then(|x| x.as_u64()).unwrap_or(*auto_seq);
+
+    if kind == "book" {
+        return Ok(TickRecord {
+            ts_engine_ms,
+            ts_feed_ms,
+            seq_id,
+            price_a_e8: json_fixed_e8(v, "bid")?,
+            qty_a_e8: json_fixed_e8(v, "bid_qty")?,
+            price_b_e8: json_fixed_e8(v, "ask")?,
+            qty_b_e8: json_fixed_e8(v, "ask_qty")?,
+            stream_id,
+            flags: 0,
+        });
+    }
+    let is_buyer_maker = v
+        .get("is_buyer_maker")
+        .and_then(|x| x.as_bool())
+        .unwrap_or(false);
+    Ok(TickRecord {
+        ts_engine_ms,
+        ts_feed_ms,
+        seq_id,
+        price_a_e8: json_fixed_e8(v, "price")?,
+        qty_a_e8: json_fixed_e8(v, "qty")?,
+        price_b_e8: 0,
+        qty_b_e8: 0,
+        stream_id,
+        flags: u8::from(is_buyer_maker),
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_live_paper(
+    tick_size: String,
+    lot_size: String,
+    strategy_json: Option<PathBuf>,
+    model_json: Option<PathBuf>,
+    feed_latency_ms: i64,
+    order_latency_ms: i64,
+    cancel_latency_ms: i64,
+    maker_bps: f64,
+    taker_bps: f64,
+    taker_slippage_bps: f64,
+    cancel_ahead_ratio: f64,
+    capital_usd: f64,
+    max_pos_usd: f64,
+    max_order_usd: f64,
+    max_daily_loss_usd: f64,
+    max_orders_per_sec: usize,
+    snapshot_interval_ms: i64,
+) -> Result<(), String> {
+    let tick_size_e8 = parse_fixed_e8(&tick_size)?;
+    let lot_size_e8 = parse_fixed_e8(&lot_size)?;
+    let strat_cfg = match strategy_json {
+        Some(p) => serde_json::from_str(&std::fs::read_to_string(&p).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?,
+        None => StrategyConfig::HawkesHybrid(HawkesHybridConfig::default()),
+    };
+    let model = match model_json {
+        Some(p) => Some(ModelBundle::load_json(&p)?),
+        None => None,
+    };
+
+    let header = TapeHeader {
+        version: 1,
+        tick_size_e8,
+        lot_size_e8,
+        record_count: 0,
+        start_ts_ms: 0,
+        end_ts_ms: 0,
+        default_trade_feed_offset_ms: 0,
+    };
+    let sim_cfg = SimConfig {
+        feed_latency_ms,
+        order_latency_ms,
+        cancel_latency_ms,
+        taker_slippage_bps,
+        cancel_ahead_ratio,
+        fees: FeeSchedule {
+            maker_bps,
+            taker_bps,
+        },
+    };
+    let risk_cfg = RiskConfig {
+        initial_capital_usd: capital_usd,
+        max_position_notional_usd: max_pos_usd,
+        max_order_notional_usd: max_order_usd,
+        max_daily_loss_usd,
+        max_feed_stale_ms: 2_000,
+        max_orders_per_sec,
+    };
+
+    let mut engine = SimEngine::new(header, sim_cfg, risk_cfg, true);
+    let mut strat = AnyStrategy::from_config(strat_cfg, model);
+
+    let stdin = std::io::stdin();
+    let stdout = std::io::stdout();
+    let mut reader = BufReader::new(stdin.lock());
+    let mut writer = BufWriter::new(stdout.lock());
+    let mut line = String::with_capacity(512);
+    let mut auto_seq = 0u64;
+    let mut last_ts_ms = 0i64;
+    let mut last_snapshot_ms = 0i64;
+
+    loop {
+        line.clear();
+        let n = reader.read_line(&mut line).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let v: serde_json::Value = serde_json::from_str(trimmed).map_err(|e| e.to_string())?;
+        let kind = v.get("type").and_then(|x| x.as_str()).unwrap_or("");
+        match kind {
+            "book" | "trade" => {
+                let rec = parse_live_tick(kind, &v, &mut auto_seq)?;
+                last_ts_ms = last_ts_ms.max(rec.ts_engine_ms);
+                engine.step_live_tick(rec, &mut strat);
+                flush_live_outputs(
+                    &mut writer,
+                    &mut engine,
+                    last_ts_ms,
+                    snapshot_interval_ms,
+                    &mut last_snapshot_ms,
+                    false,
+                )?;
+            }
+            "clock" => {
+                let ts_ms = v
+                    .get("ts_ms")
+                    .and_then(|x| x.as_i64())
+                    .unwrap_or(last_ts_ms);
+                last_ts_ms = last_ts_ms.max(ts_ms);
+                engine.advance_inclusive(last_ts_ms, &mut strat);
+                flush_live_outputs(
+                    &mut writer,
+                    &mut engine,
+                    last_ts_ms,
+                    snapshot_interval_ms,
+                    &mut last_snapshot_ms,
+                    false,
+                )?;
+            }
+            "snapshot" => {
+                flush_live_outputs(
+                    &mut writer,
+                    &mut engine,
+                    last_ts_ms,
+                    snapshot_interval_ms,
+                    &mut last_snapshot_ms,
+                    true,
+                )?;
+            }
+            other => return Err(format!("unknown input message type '{other}'")),
+        }
+    }
+
+    if last_ts_ms > 0 {
+        engine.advance_inclusive(last_ts_ms + 5_000, &mut strat);
+        emit_fills(&mut writer, &mut engine)?;
+    }
+    emit_snapshot(&mut writer, &engine)?;
+    writer.flush().map_err(|e| e.to_string())?;
     Ok(())
 }
