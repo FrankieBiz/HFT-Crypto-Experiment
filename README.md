@@ -18,6 +18,7 @@ of strategy performance on real data.
 - [Strategy rules and delivery plan](docs/plans/nvda-intraday-strategy.md)
 - [Setup and operating commands](SETUP.md)
 - [Alpaca Paper operations and recovery](docs/operations/nvda-paper-runbook.md)
+- [November 30 pre-open readiness report](docs/operations/2026-11-29-nvda-readiness-report.md)
 - [Retained synthetic control and diagnostics](docs/reference/components.md)
 
 The software can run offline and record live IEX signals. The paper order
