@@ -5,12 +5,14 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python-version: ['3.11', '3.14']
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
-      - run: make check build demo
+          python-version: '3.13'
+      - run: |
+          python -m venv .venv
+          .venv/bin/pip install setuptools pytest
+          .venv/bin/pip install -e . --no-build-isolation
+          make check

@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "isonade"
+version = "0.1.0"
+description = "Institutional Microstructure & High-Frequency Trading Engine"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "scikit-learn>=1.4",
+    "requests>=2.31",
+    "matplotlib>=3.8",
+    "websockets>=13.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["python"]

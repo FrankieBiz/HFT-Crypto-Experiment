@@ -1,0 +1,25 @@
+{
+  "pair": "ethusdc",
+  "target_symbol": "ETHUSDC",
+  "leader_symbol": "ETHUSDT",
+  "spot_symbol": "ETHUSDT",
+  "tick_size": "0.01",
+  "lot_size": "0.001",
+  "fees": {
+    "maker_bps": 0.0,
+    "taker_bps": 4.0
+  },
+  "split": {
+    "train_days": ["2024-03-24", "2024-03-25", "2024-03-26"],
+    "val_days": ["2024-03-27"],
+    "test_days": ["2024-03-28", "2024-03-29", "2024-03-30"]
+  },
+  "risk": {
+    "capital_usd": 25000.0,
+    "max_position_notional_usd": 6000.0,
+    "max_order_notional_usd": 2250.0,
+    "max_daily_loss_usd": 500.0,
+    "max_feed_stale_ms": 2000,
+    "max_orders_per_sec": 40
+  }
+}

@@ -1,8 +1,12 @@
 __pycache__/
 *.py[cod]
+*.egg-info/
+.pytest_cache/
 .venv/
 .gateway-venv/
 .research-output/
 dist/
+target/
+*.htick
 *.qdata
 .playwright-mcp/

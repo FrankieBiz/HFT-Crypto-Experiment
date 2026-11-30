@@ -1,15 +1,22 @@
-PYTHON ?= python3
+PYTHON ?= .venv/bin/python
 
-.PHONY: test check build demo
-test:
-	$(PYTHON) -m unittest discover -s tests -v
-
-check: test
-	$(PYTHON) -m compileall -q quant_research quant_control quant_local quant_data quant_view quant_session scripts tests
-	git diff --check
+.PHONY: build test check study study-last-week live-shadow
 
 build:
-	$(PYTHON) scripts/build.py
+	cargo build --release
 
-demo:
-	$(PYTHON) scripts/demo.py
+test: build
+	cargo test
+	$(PYTHON) -m pytest tests/python -v
+
+check: test
+	git diff --check
+
+study: build
+	$(PYTHON) -m isonade.cli --preset binance --pairs solusdc ethusdc btcusdc --ollama-model llama3.2:latest
+
+study-last-week: build
+	$(PYTHON) -m isonade.cli --preset bybit_last_week --pairs bybit_solusdt bybit_ethusdt bybit_btcusdt --report-name LAST_WEEK_REPORT.md --ollama-model llama3.2:latest
+
+live-shadow:
+	$(PYTHON) -m isonade.live_shadow --target solusdc --leader solusdt --duration-sec 30 --model-json .research-output/models/solusdc/model.json
