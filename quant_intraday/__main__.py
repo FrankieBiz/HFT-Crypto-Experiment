@@ -6,12 +6,13 @@ import sqlite3
 import sys
 
 from quant_common.artifacts import publish_report
-from quant_common.serde import InputError, canonical_json, read_json, whole
+from quant_common.serde import InputError, canonical_json, iso_date, read_json, whole
 from .alpaca import environment_transport, paper_status
 from .capture import capture
 from .data import Policy, assemble, load_manifest, timestamp
 from .intake import download
 from . import paper_cli
+from .preflight import preflight
 from .prospective import compare_prospective
 from .replay import BASE, replay
 from .study import evaluate, freeze, summarize
@@ -41,6 +42,12 @@ def main(argv=None):
             command.add_argument('--open', required=True)
             command.add_argument('--close', required=True)
     commands.add_parser('paper-status', help='Read-only flat/open-order check on Alpaca Paper')
+    probe = commands.add_parser('preflight', help='Verify the Paper account, clock, and IEX subscription')
+    probe.add_argument('--require-open-quote', action='store_true')
+    probe.add_argument('--session', help='Require a specific exchange session (YYYY-MM-DD)')
+    probe.add_argument('--lot-shares', type=int, default=1)
+    probe.add_argument('--condition', action='append')
+    probe.add_argument('--output', type=Path)
     assemble_command = commands.add_parser('assemble', help='Combine per-day historical manifests')
     assemble_command.add_argument('inputs', nargs='+', type=Path)
     assemble_command.add_argument('--output', required=True, type=Path)
@@ -68,6 +75,20 @@ def main(argv=None):
             status = paper_status(environment_transport())
             print(canonical_json(status), end='')
             return 0 if status['flat_and_idle'] else 2
+        if args.command == 'preflight':
+            if args.output is not None and (args.output.exists() or args.output.is_symlink()
+                                            or not args.output.parent.is_dir()):
+                raise InputError('preflight report needs a new output in an existing directory')
+            day = iso_date(args.session, 'expected session') if args.session is not None else None
+            lot = whole(args.lot_shares, 'shares per quote unit')
+            result = preflight(environment_transport(attempts=1, timeout=4),
+                               require_quote=args.require_open_quote, expected_day=day,
+                               lot=lot, allowed=frozenset(args.condition or ('R',)))
+            content = canonical_json(result)
+            if args.output is not None:
+                publish_report(args.output, content)
+            print(content, end='')
+            return 0 if result['initial_account_flat_and_idle'] else 2
         if args.command in ('download', 'capture'):
             policy = read_json(args.policy)
             lot = whole(args.lot_shares, 'shares per quote lot')

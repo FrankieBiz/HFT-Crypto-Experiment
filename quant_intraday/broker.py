@@ -57,7 +57,13 @@ class AlpacaPaper:
         return _get_json(self.get, TRADING_URL, path, parameters)
 
     def clock(self):
-        return self._read('/v2/clock')['timestamp']
+        return self._read('/v2/clock')
+
+    def verify_nvda(self):
+        asset = self._read('/v2/assets/NVDA')
+        if (asset.get('symbol') != 'NVDA' or asset.get('status') != 'active'
+                or asset.get('tradable') is not True):
+            raise InputError('Alpaca Paper does not report NVDA as active and tradable')
 
     def account(self):
         account = self._read('/v2/account')

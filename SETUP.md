@@ -96,6 +96,15 @@ python3 -m quant_intraday shadow-review --sealed-report PATH/sealed.json \
 
 ## Alpaca Paper automation
 
+Use the read-only preflight to verify the configured Paper API account,
+exchange calendar and IEX login. Add `--require-open-quote` during the regular
+session to require a valid NVDA quote no more than one second old.
+
+```sh
+.venv/bin/python -m quant_intraday preflight
+.venv/bin/python -m quant_intraday preflight --require-open-quote
+```
+
 Use the [paper runbook](docs/operations/nvda-paper-runbook.md) after historical
 and shadow review passes. It documents account preparation, the order command,
 and operator recovery.

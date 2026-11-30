@@ -27,6 +27,12 @@ actually available for settlement. The engine also checks broker cash and it
 reserves each buy from that budget without reusing same-day sale proceeds.
 Keep the capture and journals in an ignored private directory.
 
+After loading the paper keys, run `.venv/bin/python -m quant_intraday preflight`.
+During regular hours add `--require-open-quote` to verify that the live IEX
+subscription delivers an actionable quote. This command contacts only the
+Paper read and market-data APIs. Use the historical and shadow evidence below
+to assess whether the strategy can run.
+
 ## Run
 
 Load Alpaca **paper** credentials through the environment and start from the

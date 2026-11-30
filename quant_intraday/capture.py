@@ -1,5 +1,6 @@
 """Read-only Alpaca IEX capture with a receipt-time shadow signal observer."""
 
+from contextlib import contextmanager
 from dataclasses import asdict
 from decimal import Decimal
 import json
@@ -17,27 +18,42 @@ from .strategy import BAR, SECOND, Bars, Quote, entry_window, find_setup, fresh
 ENDPOINT = 'wss://stream.data.alpaca.markets/v2/iex'
 
 
-def observe(socket, write, opening, closing, policy, lot, allowed, now=time.time_ns, on_tick=None):
-    def receive(timeout):
-        batch = json.loads(socket.recv(timeout=timeout), parse_float=Decimal)
-        if not isinstance(batch, list) or not all(isinstance(row, dict) for row in batch):
-            raise InputError('invalid Alpaca stream frame')
-        if any(row.get('T') == 'error' for row in batch):
-            raise InputError('Alpaca stream reported an error')
-        return batch
+def receive_messages(socket, timeout):
+    batch = json.loads(socket.recv(timeout=timeout), parse_float=Decimal)
+    if not isinstance(batch, list) or not all(isinstance(row, dict) for row in batch):
+        raise InputError('invalid Alpaca stream frame')
+    for row in batch:
+        if row.get('T') == 'error':
+            code = row.get('code')
+            detail = f' ({code})' if type(code) is int else ''
+            raise InputError(f'Alpaca stream reported an error{detail}')
+    return batch
 
-    batch = receive(5)
+
+def subscribe_nvda(socket):
+    batch = receive_messages(socket, 5)
     if not any(row.get('T') == 'success' and row.get('msg') == 'connected' for row in batch):
         raise InputError('Alpaca stream did not report connected')
     socket.send(json.dumps({'action': 'auth', 'key': os.environ['APCA_API_KEY_ID'],
                             'secret': os.environ['APCA_API_SECRET_KEY']}))
-    if not any(row.get('T') == 'success' and row.get('msg') == 'authenticated' for row in receive(5)):
+    if not any(row.get('T') == 'success' and row.get('msg') == 'authenticated'
+               for row in receive_messages(socket, 5)):
         raise InputError('Alpaca stream authentication failed')
     socket.send(json.dumps({'action': 'subscribe', 'quotes': ['NVDA'], 'statuses': ['NVDA']}))
+    batch = receive_messages(socket, 5)
     if not any(row.get('T') == 'subscription' and 'NVDA' in row.get('quotes', [])
-               and 'NVDA' in row.get('statuses', []) for row in receive(5)):
+               and 'NVDA' in row.get('statuses', []) for row in batch):
         raise InputError('Alpaca stream subscription failed')
+    return batch
 
+
+def nvda_quote(row, lot, allowed):
+    stamp, bid, ask, bid_size, ask_size = normalize(row, lot, allowed)
+    return Quote(timestamp(stamp), Decimal(bid), Decimal(ask), bid_size, ask_size)
+
+
+def observe(socket, write, opening, closing, policy, lot, allowed, now=time.time_ns, on_tick=None):
+    subscribe_nvda(socket)
     bars = Bars()
     initial = now()
     boundary = max(opening, initial - (initial - opening) % BAR) + BAR
@@ -48,7 +64,8 @@ def observe(socket, write, opening, closing, policy, lot, allowed, now=time.time
     while previous_receipt < closing:
         candidate = None
         try:
-            batch = receive(min(1 if on_tick else 5, max(0.001, (boundary - previous_receipt) / SECOND)))
+            batch = receive_messages(socket, min(1 if on_tick else 5,
+                                                max(0.001, (boundary - previous_receipt) / SECOND)))
         except TimeoutError:
             batch = []
         received = now()
@@ -87,12 +104,11 @@ def observe(socket, write, opening, closing, policy, lot, allowed, now=time.time
                 raise InputError('trading status changed; observation halted pending review')
             if row.get('T') == 'q' and received >= opening:
                 write({'event': 'quote', 'received': format_time(received), 'data': row})
-                stamp, bid, ask, bid_size, ask_size = normalize(row, lot, allowed)
-                at = timestamp(stamp)
-                if not previous_quote <= at <= received:
+                quote = nvda_quote(row, lot, allowed)
+                if not previous_quote <= quote.time <= received:
                     raise InputError('out-of-order or future provider quote')
-                previous_quote = at
-                bars.observe(Quote(at, Decimal(bid), Decimal(ask), bid_size, ask_size), received)
+                previous_quote = quote.time
+                bars.observe(quote, received)
                 quotes += 1
         if on_tick is not None and received >= opening:
             on_tick(received, bars.last, candidate)
@@ -100,7 +116,8 @@ def observe(socket, write, opening, closing, policy, lot, allowed, now=time.time
             'eligible_bars': eligible, 'window_bars': boundaries}
 
 
-def capture(output, opening, closing, policy, lot, allowed, *, on_tick=None):
+@contextmanager
+def connection():
     try:
         from websockets.sync.client import connect
         from websockets.exceptions import WebSocketException
@@ -108,6 +125,15 @@ def capture(output, opening, closing, policy, lot, allowed, *, on_tick=None):
         raise InputError('live capture requires websockets==15.0.1') from None
     if not all(os.environ.get(key) for key in ('APCA_API_KEY_ID', 'APCA_API_SECRET_KEY')):
         raise InputError('Alpaca paper API keys must be present in the environment')
+    try:
+        with connect(ENDPOINT, ssl=tls_context(), proxy=None, open_timeout=10, close_timeout=3,
+                     max_size=2**20, max_queue=16) as socket:
+            yield socket
+    except WebSocketException as error:
+        raise InputError(f'IEX WebSocket interrupted ({type(error).__name__})') from None
+
+
+def capture(output, opening, closing, policy, lot, allowed, *, on_tick=None):
     if time.time_ns() >= closing:
         raise InputError('session is already closed')
     with output.open('x', encoding='utf-8') as handle:
@@ -121,13 +147,12 @@ def capture(output, opening, closing, policy, lot, allowed, *, on_tick=None):
                'lot_shares': lot, 'conditions': sorted(allowed),
                'strategy_source': source_identity(package='quant_intraday')['source_sha256']})
         try:
-            with connect(ENDPOINT, ssl=tls_context(), proxy=None, open_timeout=10,
-                         max_size=2**20, max_queue=16) as socket:
+            with connection() as socket:
                 summary = observe(socket, write, opening, closing, policy, lot, allowed, on_tick=on_tick)
         except InputError as error:
             write({'event': 'incomplete', 'category': type(error).__name__})
             raise
-        except (OSError, TimeoutError, ValueError, KeyError, WebSocketException) as error:
+        except (OSError, TimeoutError, ValueError, KeyError) as error:
             write({'event': 'incomplete', 'category': type(error).__name__})
             raise InputError('IEX observation stopped; capture marked incomplete') from None
         else:

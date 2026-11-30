@@ -95,11 +95,12 @@ def run(args):
     broker = AlpacaPaper.from_environment()
     day = datetime.now(NY).date().isoformat()
     opening, closing = session_bounds(broker.get, day)
-    clock = datetime.fromisoformat(broker.clock())
+    clock = datetime.fromisoformat(broker.clock()['timestamp'])
     if clock.utcoffset() is None or abs(clock.timestamp() - time_ns() / SECOND) > 2:
         raise InputError('paper broker and local clocks disagree')
     if time_ns() >= closing:
         raise InputError('paper session is already closed')
+    broker.verify_nvda()
     with paper_journal(args.journal) as db:
         engine = PaperSession(db, broker, day, opening, closing, policy, args.halt_file)
         engine.verify_account()
