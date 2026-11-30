@@ -62,6 +62,9 @@ make live-shadow
 # 5. Run 24/7 continuous live paper trading on real Binance Futures + Spot streams ($0)
 make live-paper              # defaults to ETHUSDC V4
 make live-paper TARGET=solusdc  # or BTCUSDC / SOLUSDC
+
+# 6. Start the live read-only web dashboard (http://127.0.0.1:8787)
+make live-dashboard
 ```
 
 ## Layout
