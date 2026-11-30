@@ -174,7 +174,9 @@ def test_dashboard_http_endpoints_serve_html_and_json(tmp_path: Path) -> None:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2.0) as r:
             html = r.read().decode("utf-8")
             assert r.status == 200
-            assert "V4 Paper Monitor" in html
+            assert "<title>Isonade Live Paper Monitor</title>" in html
+            assert 'role="group" aria-label="Market price time range"' in html
+            assert 'role="region" aria-labelledby="fillsTitle" tabindex="0"' in html
 
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/dashboard", timeout=2.0) as r:
             body = json.loads(r.read().decode("utf-8"))

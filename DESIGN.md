@@ -1,47 +1,45 @@
 # Isonade Live Paper Dashboard Design System
 
-This document defines the minimal visual and interaction system for the read-only live paper-trading dashboard (`python/isonade/dashboard.py`).
+A market monitor for the V4 paper simulator. The overview leads with market
+price and cumulative simulated P&L. Session metrics, position, and feed
+throughput sit nearby. Simulated fills, model signals, and historical research
+keep their own headings and units.
 
-## Aesthetic & Hierarchy
+## Color
 
-- **Role:** Low-noise execution telemetry monitor for a single pair (`ETHUSDC` V4 paper engine), readable at a glance without scrolling past decorative chrome.
-- **Clarity First:** Monospace tabular figures (`tabular-nums`) for all prices, P&L, latency, and counts; crisp vector SVG line/area charts with labelled axes and hover readouts.
+| Token | Hex | Use |
+| --- | --- | --- |
+| `--bg-canvas` | `#101317` | Page |
+| `--bg-surface` | `#171c22` | Charts, tables, panels |
+| `--bg-elevated` | `#202730` | Controls, table headers |
+| `--border-subtle` | `#303944` | Dividers, chart grid |
+| `--text-primary` | `#edf1f5` | Titles and figures |
+| `--text-secondary` | `#b6c0cb` | Labels and captions |
+| `--text-muted` | `#929fac` | Chart axes and supporting metadata |
+| `--accent-primary` | `#efbd7d` | Market series and active controls |
+| `--positive` | `#75d6aa` | Healthy status, gains, buys |
+| `--negative` | `#f19191` | Stale status, losses, sells |
+| `--warning` | `#efce83` | Lagging status and triggered guards |
 
-## Color Tokens
+## Type and layout
 
-- **Backgrounds (Dark Slate Neutral):**
-  - `--bg-canvas`: `#0b0f14`
-  - `--bg-surface`: `#121821`
-  - `--bg-elevated`: `#18202c`
-  - `--border-subtle`: `#242f3f`
-- **Text:**
-  - `--text-primary`: `#eef2f6`
-  - `--text-secondary`: `#97a5b8`
-  - `--text-muted`: `#6c7a8e`
-- **Accent & Semantic States:**
-  - `--accent-primary`: `#38bdf8` (neutral info / live feed focus)
-  - `--positive`: `#22c55e` (gains, healthy live state, bids/buys)
-  - `--negative`: `#ef4444` (drawdown, losses, asks/sells, alerts)
-  - `--warning`: `#f59e0b` (degraded / stale feed / toxic shield active)
+- Use system sans for labels and headings at 14, 16, 20, and 36 px. Use a
+  system monospace stack and tabular numerals for financial values and axes.
+- Use the 4, 8, 12, 16, 24, and 32 px spacing scale. Radii are 4, 8, and
+  12 px. The cap on page width is 1440 px. The market and performance
+  panels stack when a two-column layout crowds either chart.
+- Market and model charts use elapsed time for horizontal positioning.
+  Market fill markers follow their event timestamps. Model alpha uses
+  basis points on the left and toxicity probability uses percent on the
+  right. Empty charts and status updates use plain-language labels.
 
-## Typography
+## Interaction and accessibility
 
-- **UI Sans:** `system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`
-  - Header title: `18px`, weight `600`, tight `-0.01em` tracking
-  - Section title: `13px`, weight `600`, uppercase tracking `+0.04em`
-  - Body / table cell: `13px`, weight `400`, line-height `1.45`
-- **Numeric / Mono (`tabular-nums`):** `ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`
-  - Primary KPI values: `24px`, weight `600`
-  - Chart / table numbers: `12px`, weight `500`
-
-## Spacing & Radius Scale
-
-- **Spacing:** `4px`, `8px`, `12px`, `16px`, `24px`
-- **Radii:** `--radius-sm: 6px` (pills/inputs), `--radius-md: 10px` (panels), `--radius-lg: 14px` (primary summary shell)
-
-## Motion & Accessibility
-
-- **Shared Motion Tokens:** `--dur-fast: 120ms`; `--dur-med: 180ms`; `--ease-out: cubic-bezier(0.22, 1, 0.36, 1)`
-- **Allowed Animations:** Hover/focus transitions only (`background-color`, `border-color`, `opacity`); never `transition: all`, never gratuitous animated counters or pulsing blobs.
-- **Reduced Motion:** Under `@media (prefers-reduced-motion: reduce)`, all transition durations collapse to `0.01ms`.
-- **Accessibility:** Visible `:focus-visible` outlines (`2px solid #38bdf8`), WCAG AA contrast on dark surfaces, responsive grid collapsing cleanly on narrow laptop/mobile viewports, and zero external CDN dependencies.
+- Buttons and links use a 120 ms ease-out transition for background or
+  border feedback, with a 2 px accent focus outline and pressed state.
+  At narrow widths, use 44 px targets for frequently used controls.
+- Use instant chart updates and disable transitions for reduced motion.
+  Browser polling can be paused. Refresh stays available while paused.
+- The fills table scrolls inside its own labelled, keyboard-focusable region
+  on small screens. Label charts and identify the buy and sell markers by
+  shape as well as color. Keep the dashboard self-contained.
