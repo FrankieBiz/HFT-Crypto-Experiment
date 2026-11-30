@@ -443,7 +443,7 @@ fn run_dump_dataset(
         .collect();
     feed_order.sort_unstable();
 
-    let max_h = primary_horizon_ms.max(5_000);
+    let max_h = primary_horizon_ms.max(15_000);
     let end_limit_ms = header.end_ts_ms - order_latency_ms - max_h;
     let start_sample_ms = header.start_ts_ms + 30_000; // 30s warmup
 
@@ -458,8 +458,8 @@ fn run_dump_dataset(
     let mut next_sample_ms = start_sample_ms;
     let mut rows_written = 0u64;
 
-    // Columns per row (f64 LE): 20 features + [ret_250ms_bps, ret_1s_bps, ret_2s_bps, ret_5s_bps, max_abs_move_1s_bps, ts_ms]
-    const EXTRA_COLS: usize = 6;
+    // Columns per row (f64 LE): NUM_FEATURES features + [ret_250ms, ret_1s, ret_2s, ret_5s, ret_15s, max_abs_move_1s, min_down_2s, max_up_2s, ts_ms]
+    const EXTRA_COLS: usize = 9;
 
     while next_sample_ms <= end_limit_ms {
         while f_idx < feed_order.len() && feed_order[f_idx].0 <= next_sample_ms {
@@ -478,14 +478,23 @@ fn run_dump_dataset(
                 let mid_1s = lookup_mid_at(&target_mids, mid_cursor, entry_ts + 1_000);
                 let mid_2s = lookup_mid_at(&target_mids, mid_cursor, entry_ts + 2_000);
                 let mid_5s = lookup_mid_at(&target_mids, mid_cursor, entry_ts + 5_000);
+                let mid_15s = lookup_mid_at(&target_mids, mid_cursor, entry_ts + 15_000);
 
-                // Max favorable/adverse excursion over [entry_ts, entry_ts + 1000]
+                // Bidirectional adverse/favorable excursion over [entry_ts, entry_ts + 2000]
                 let mut max_abs_move_bps = 0.0_f64;
+                let mut min_down_2s_bps = 0.0_f64;
+                let mut max_up_2s_bps = 0.0_f64;
                 let mut k = mid_cursor;
-                while k < target_mids.len() && target_mids[k].0 <= entry_ts + 1_000 {
-                    let mv = ((target_mids[k].1 - entry_mid) / entry_mid).abs() * 10_000.0;
-                    if mv > max_abs_move_bps {
-                        max_abs_move_bps = mv;
+                while k < target_mids.len() && target_mids[k].0 <= entry_ts + 2_000 {
+                    let mv = ((target_mids[k].1 - entry_mid) / entry_mid) * 10_000.0;
+                    if target_mids[k].0 <= entry_ts + 1_000 && mv.abs() > max_abs_move_bps {
+                        max_abs_move_bps = mv.abs();
+                    }
+                    if mv < min_down_2s_bps {
+                        min_down_2s_bps = mv;
+                    }
+                    if mv > max_up_2s_bps {
+                        max_up_2s_bps = mv;
                     }
                     k += 1;
                 }
@@ -499,7 +508,10 @@ fn run_dump_dataset(
                     ((mid_1s - entry_mid) / entry_mid) * 10_000.0,
                     ((mid_2s - entry_mid) / entry_mid) * 10_000.0,
                     ((mid_5s - entry_mid) / entry_mid) * 10_000.0,
+                    ((mid_15s - entry_mid) / entry_mid) * 10_000.0,
                     max_abs_move_bps,
+                    min_down_2s_bps,
+                    max_up_2s_bps,
                     next_sample_ms as f64,
                 ];
                 for v in extras {
@@ -517,7 +529,17 @@ fn run_dump_dataset(
         "cols": NUM_FEATURES + EXTRA_COLS,
         "num_features": NUM_FEATURES,
         "feature_names": FEATURE_NAMES,
-        "target_names": ["ret_250ms_bps", "ret_1s_bps", "ret_2s_bps", "ret_5s_bps", "max_abs_move_1s_bps", "ts_ms"],
+        "target_names": [
+            "ret_250ms_bps",
+            "ret_1s_bps",
+            "ret_2s_bps",
+            "ret_5s_bps",
+            "ret_15s_bps",
+            "max_abs_move_1s_bps",
+            "min_down_2s_bps",
+            "max_up_2s_bps",
+            "ts_ms"
+        ],
         "feed_latency_ms": feed_latency_ms,
         "order_latency_ms": order_latency_ms,
         "sample_interval_ms": sample_interval_ms,

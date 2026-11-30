@@ -1,6 +1,6 @@
 use crate::types::{BookState, StreamId, TickRecord, SCALE};
 
-pub const NUM_FEATURES: usize = 20;
+pub const NUM_FEATURES: usize = 28;
 
 pub const FEATURE_NAMES: [&str; NUM_FEATURES] = [
     "basis_dislocation_bps",
@@ -23,6 +23,14 @@ pub const FEATURE_NAMES: [&str; NUM_FEATURES] = [
     "target_spread_bps",
     "spot_dislocation_bps",
     "ewma_vol_bps",
+    "leader_ofi_10s",
+    "target_ofi_10s",
+    "leader_ret_10s_bps",
+    "target_ret_5s_bps",
+    "hawkes_imb_10s",
+    "basis_vel_bps",
+    "target_trade_flow_5s",
+    "vol_burst_ratio",
 ];
 
 #[derive(Debug, Clone, Default)]
@@ -35,11 +43,14 @@ struct BookTracker {
     has_prev: bool,
     ofi_fast: f64,
     ofi_slow: f64,
+    ofi_10s: f64,
     depth_ema: f64,
     last_ofi_ts_ms: i64,
     ema_100ms: f64,
     ema_500ms: f64,
     ema_2s: f64,
+    ema_5s: f64,
+    ema_10s: f64,
     last_mid_ts_ms: i64,
 }
 
@@ -83,6 +94,8 @@ impl BookTracker {
             self.ema_100ms = mid;
             self.ema_500ms = mid;
             self.ema_2s = mid;
+            self.ema_5s = mid;
+            self.ema_10s = mid;
             self.last_ofi_ts_ms = ts;
             self.last_mid_ts_ms = ts;
             return;
@@ -106,6 +119,7 @@ impl BookTracker {
         let dt_ofi = (ts - self.last_ofi_ts_ms).max(0);
         self.ofi_fast = Self::decay(self.ofi_fast, dt_ofi, 100.0) + e;
         self.ofi_slow = Self::decay(self.ofi_slow, dt_ofi, 1000.0) + e;
+        self.ofi_10s = Self::decay(self.ofi_10s, dt_ofi, 10_000.0) + e;
         let alpha_d = 1.0 - (-(dt_ofi as f64) / 2000.0).exp().min(0.99);
         self.depth_ema = (1.0 - alpha_d) * self.depth_ema + alpha_d * avg_depth.max(1e-6);
         self.last_ofi_ts_ms = ts;
@@ -115,9 +129,13 @@ impl BookTracker {
             let a100 = 1.0 - (-(dt_mid as f64) / 100.0).exp();
             let a500 = 1.0 - (-(dt_mid as f64) / 500.0).exp();
             let a2s = 1.0 - (-(dt_mid as f64) / 2000.0).exp();
+            let a5s = 1.0 - (-(dt_mid as f64) / 5000.0).exp();
+            let a10s = 1.0 - (-(dt_mid as f64) / 10_000.0).exp();
             self.ema_100ms += a100 * (mid - self.ema_100ms);
             self.ema_500ms += a500 * (mid - self.ema_500ms);
             self.ema_2s += a2s * (mid - self.ema_2s);
+            self.ema_5s += a5s * (mid - self.ema_5s);
+            self.ema_10s += a10s * (mid - self.ema_10s);
             self.last_mid_ts_ms = ts;
         }
 
@@ -128,12 +146,13 @@ impl BookTracker {
     }
 
     #[inline]
-    fn decayed_ofi(&self, now_ms: i64) -> (f64, f64) {
+    fn decayed_ofi(&self, now_ms: i64) -> (f64, f64, f64) {
         let dt = (now_ms - self.last_ofi_ts_ms).max(0);
         let d = self.depth_ema.max(1e-6);
         (
             Self::decay(self.ofi_fast, dt, 100.0) / d,
             Self::decay(self.ofi_slow, dt, 1000.0) / d,
+            Self::decay(self.ofi_10s, dt, 10_000.0) / d,
         )
     }
 }
@@ -145,22 +164,30 @@ pub struct FeatureEngine {
     spot_last_price: f64,
     spot_last_ts_ms: i64,
     basis_slow_log: f64,
+    basis_fast_log: f64,
     has_basis: bool,
     last_basis_ts_ms: i64,
     spot_basis_slow_log: f64,
     has_spot_basis: bool,
     last_spot_basis_ts_ms: i64,
 
-    // Exponential Hawkes process intensities (fast tau=100ms, slow tau=1000ms)
+    // Exponential Hawkes process intensities (fast tau=100ms, slow tau=1000ms, meso tau=10s)
     hawkes_buy_fast: f64,
     hawkes_sell_fast: f64,
     hawkes_buy_slow: f64,
     hawkes_sell_slow: f64,
+    hawkes_buy_10s: f64,
+    hawkes_sell_10s: f64,
     last_hawkes_ts_ms: i64,
 
-    // Realized variance EWMA (in bps^2 per sqrt-sec normalized tick)
+    // Signed target volume flow (tau=5s)
+    target_signed_vol_5s: f64,
+    last_tvol_ts_ms: i64,
+
+    // Realized variance EWMA (fast tau=5s, baseline tau=60s)
     prev_leader_mid: f64,
     ewma_var_bps2: f64,
+    ewma_var_slow_bps2: f64,
     last_vol_ts_ms: i64,
 
     pub updates_processed: u64,
@@ -180,6 +207,7 @@ impl FeatureEngine {
             spot_last_price: 0.0,
             spot_last_ts_ms: 0,
             basis_slow_log: 0.0,
+            basis_fast_log: 0.0,
             has_basis: false,
             last_basis_ts_ms: 0,
             spot_basis_slow_log: 0.0,
@@ -189,9 +217,14 @@ impl FeatureEngine {
             hawkes_sell_fast: 0.0,
             hawkes_buy_slow: 0.0,
             hawkes_sell_slow: 0.0,
+            hawkes_buy_10s: 0.0,
+            hawkes_sell_10s: 0.0,
             last_hawkes_ts_ms: 0,
+            target_signed_vol_5s: 0.0,
+            last_tvol_ts_ms: 0,
             prev_leader_mid: 0.0,
             ewma_var_bps2: 0.25,
+            ewma_var_slow_bps2: 0.25,
             last_vol_ts_ms: 0,
             updates_processed: 0,
         }
@@ -241,6 +274,8 @@ impl FeatureEngine {
                     self.hawkes_sell_fast = BookTracker::decay(self.hawkes_sell_fast, dt_h, 100.0);
                     self.hawkes_buy_slow = BookTracker::decay(self.hawkes_buy_slow, dt_h, 1000.0);
                     self.hawkes_sell_slow = BookTracker::decay(self.hawkes_sell_slow, dt_h, 1000.0);
+                    self.hawkes_buy_10s = BookTracker::decay(self.hawkes_buy_10s, dt_h, 10_000.0);
+                    self.hawkes_sell_10s = BookTracker::decay(self.hawkes_sell_10s, dt_h, 10_000.0);
                 }
                 self.last_hawkes_ts_ms = ts;
 
@@ -260,9 +295,22 @@ impl FeatureEngine {
                 if rec.is_buyer_maker() {
                     self.hawkes_sell_fast += weight;
                     self.hawkes_sell_slow += weight;
+                    self.hawkes_sell_10s += weight;
                 } else {
                     self.hawkes_buy_fast += weight;
                     self.hawkes_buy_slow += weight;
+                    self.hawkes_buy_10s += weight;
+                }
+
+                if rec.stream_id == StreamId::TargetTrade {
+                    let dt_tv = (ts - self.last_tvol_ts_ms).max(0);
+                    if self.last_tvol_ts_ms > 0 {
+                        self.target_signed_vol_5s =
+                            BookTracker::decay(self.target_signed_vol_5s, dt_tv, 5_000.0);
+                    }
+                    self.last_tvol_ts_ms = ts;
+                    let signed_q = if rec.is_buyer_maker() { -qty } else { qty };
+                    self.target_signed_vol_5s += signed_q;
                 }
 
                 if rec.stream_id == StreamId::SpotTrade {
@@ -282,6 +330,7 @@ impl FeatureEngine {
         let log_b = (self.target.book.mid_f64() / self.leader.book.mid_f64()).ln();
         if !self.has_basis {
             self.basis_slow_log = log_b;
+            self.basis_fast_log = log_b;
             self.has_basis = true;
             self.last_basis_ts_ms = ts;
             return;
@@ -290,7 +339,9 @@ impl FeatureEngine {
         if dt > 0 {
             // 30-second basis slow tracker separates structural funding/premium from fast lead-lag
             let alpha = 1.0 - (-(dt as f64) / 30_000.0).exp();
+            let alpha_fast = 1.0 - (-(dt as f64) / 1_000.0).exp();
             self.basis_slow_log += alpha * (log_b - self.basis_slow_log);
+            self.basis_fast_log += alpha_fast * (log_b - self.basis_fast_log);
             self.last_basis_ts_ms = ts;
         }
     }
@@ -329,9 +380,11 @@ impl FeatureEngine {
         let ret_bps = ((mid - self.prev_leader_mid) / self.prev_leader_mid) * 10_000.0;
         let dt = (ts - self.last_vol_ts_ms).max(1);
         let alpha = 1.0 - (-(dt as f64) / 5_000.0).exp();
+        let alpha_slow = 1.0 - (-(dt as f64) / 60_000.0).exp();
         // Scale instantaneous squared return slightly for stable bps magnitude
         let inst_var = (ret_bps * ret_bps).min(400.0);
         self.ewma_var_bps2 = (1.0 - alpha) * self.ewma_var_bps2 + alpha * inst_var;
+        self.ewma_var_slow_bps2 = (1.0 - alpha_slow) * self.ewma_var_slow_bps2 + alpha_slow * inst_var;
         self.prev_leader_mid = mid;
         self.last_vol_ts_ms = ts;
     }
@@ -350,23 +403,28 @@ impl FeatureEngine {
         let l_qi = self.leader.book.queue_imbalance();
         let t_qi = self.target.book.queue_imbalance();
 
-        let (l_ofi_fast, l_ofi_slow) = self.leader.decayed_ofi(now_ms);
-        let (t_ofi_fast, t_ofi_slow) = self.target.decayed_ofi(now_ms);
+        let (l_ofi_fast, l_ofi_slow, l_ofi_10s) = self.leader.decayed_ofi(now_ms);
+        let (t_ofi_fast, t_ofi_slow, t_ofi_10s) = self.target.decayed_ofi(now_ms);
 
         let l_ret_100 = ((l_mid - self.leader.ema_100ms) / l_mid) * 10_000.0;
         let l_ret_500 = ((l_mid - self.leader.ema_500ms) / l_mid) * 10_000.0;
         let l_ret_2s = ((l_mid - self.leader.ema_2s) / l_mid) * 10_000.0;
+        let l_ret_10s = ((l_mid - self.leader.ema_10s) / l_mid) * 10_000.0;
         let t_ret_100 = ((t_mid - self.target.ema_100ms) / t_mid) * 10_000.0;
         let t_ret_500 = ((t_mid - self.target.ema_500ms) / t_mid) * 10_000.0;
+        let t_ret_5s = ((t_mid - self.target.ema_5s) / t_mid) * 10_000.0;
 
         let dt_h = (now_ms - self.last_hawkes_ts_ms).max(0);
         let hb_f = BookTracker::decay(self.hawkes_buy_fast, dt_h, 100.0);
         let hs_f = BookTracker::decay(self.hawkes_sell_fast, dt_h, 100.0);
         let hb_s = BookTracker::decay(self.hawkes_buy_slow, dt_h, 1000.0);
         let hs_s = BookTracker::decay(self.hawkes_sell_slow, dt_h, 1000.0);
+        let hb_10s = BookTracker::decay(self.hawkes_buy_10s, dt_h, 10_000.0);
+        let hs_10s = BookTracker::decay(self.hawkes_sell_10s, dt_h, 10_000.0);
 
         let hawkes_imb_fast = (hb_f - hs_f) / (hb_f + hs_f + 1e-6);
         let hawkes_imb_slow = (hb_s - hs_s) / (hb_s + hs_s + 1e-6);
+        let hawkes_imb_10s = (hb_10s - hs_10s) / (hb_10s + hs_10s + 1e-6);
         let hawkes_log_intensity = (1.0 + hb_f + hs_f).ln();
 
         let target_spread_bps = self.target.book.spread_bps();
@@ -382,6 +440,12 @@ impl FeatureEngine {
         };
 
         let ewma_vol_bps = self.ewma_var_bps2.max(1e-6).sqrt();
+        let basis_vel_bps = (self.basis_fast_log - self.basis_slow_log) * 10_000.0;
+        let dt_tv = (now_ms - self.last_tvol_ts_ms).max(0);
+        let target_trade_flow_5s =
+            BookTracker::decay(self.target_signed_vol_5s, dt_tv, 5_000.0) / self.target.depth_ema.max(1e-6);
+        let vol_burst_ratio =
+            (self.ewma_var_bps2 / self.ewma_var_slow_bps2.max(1e-6)).sqrt().clamp(0.1, 10.0);
 
         [
             basis_dislocation_bps,
@@ -404,6 +468,14 @@ impl FeatureEngine {
             target_spread_bps,
             spot_dislocation_bps,
             ewma_vol_bps,
+            l_ofi_10s,
+            t_ofi_10s,
+            l_ret_10s,
+            t_ret_5s,
+            hawkes_imb_10s,
+            basis_vel_bps,
+            target_trade_flow_5s,
+            vol_burst_ratio,
         ]
     }
 

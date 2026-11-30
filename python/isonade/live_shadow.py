@@ -19,7 +19,7 @@ import numpy as np
 from .fetch import PAIR_SPECS, PairSpec
 
 
-def _eval_model(bundle: dict[str, Any], raw_feat: np.ndarray) -> tuple[float, float]:
+def _eval_model_v4(bundle: dict[str, Any], raw_feat: np.ndarray) -> dict[str, float]:
     mean = np.asarray(bundle["scaler_mean"], dtype=float)
     std = np.asarray(bundle["scaler_std"], dtype=float)
     x = np.clip((raw_feat - mean) / np.where(std > 1e-12, std, 1.0), -8.0, 8.0)
@@ -57,16 +57,33 @@ def _eval_model(bundle: dict[str, Any], raw_feat: np.ndarray) -> tuple[float, fl
             return s
         raise ValueError(f"unsupported model kind: {kind}")
 
-    fair = predict_one(bundle["fair_model"])
-    tox_prob = 0.0
-    if bundle.get("toxic_model") is not None:
-        logit = max(-20.0, min(20.0, predict_one(bundle["toxic_model"])))
-        tox_prob = 1.0 / (1.0 + math.exp(-logit))
-    return fair, tox_prob
+    def sigmoid_head(key: str) -> float:
+        spec = bundle.get(key)
+        if spec is None:
+            return 0.0
+        logit = max(-20.0, min(20.0, predict_one(spec)))
+        return 1.0 / (1.0 + math.exp(-logit))
+
+    fair_1s = predict_one(bundle["fair_model"])
+    meso = predict_one(bundle["meso_model"]) if bundle.get("meso_model") is not None else 0.0
+    alpha = (0.65 * fair_1s + 0.35 * meso) if bundle.get("meso_model") is not None else fair_1s
+    return {
+        "fair_1s_bps": fair_1s,
+        "fair_meso_bps": meso,
+        "alpha_bps": alpha,
+        "tox_prob": sigmoid_head("toxic_model"),
+        "tox_down_prob": sigmoid_head("toxic_down_model"),
+        "tox_up_prob": sigmoid_head("toxic_up_model"),
+    }
+
+
+def _eval_model(bundle: dict[str, Any], raw_feat: np.ndarray) -> tuple[float, float]:
+    out = _eval_model_v4(bundle, raw_feat)
+    return out["alpha_bps"], max(out["tox_prob"], out["tox_down_prob"], out["tox_up_prob"])
 
 
 class LiveShadowState:
-    """Pure in-memory 20-feature Hawkes + cross-asset shadow quote tracker."""
+    """Pure in-memory 28-feature Hawkes + cross-asset shadow quote tracker."""
 
     def __init__(self, model_bundle: dict[str, Any] | None = None) -> None:
         self.model = model_bundle
@@ -74,13 +91,13 @@ class LiveShadowState:
         self.l_bid = self.l_ask = self.l_bq = self.l_aq = 0.0
         self.t_prev = None
         self.l_prev = None
-        self.t_ofi_f = self.t_ofi_s = 0.0
-        self.l_ofi_f = self.l_ofi_s = 0.0
+        self.t_ofi_f = self.t_ofi_s = self.t_ofi_10s = 0.0
+        self.l_ofi_f = self.l_ofi_s = self.l_ofi_10s = 0.0
         self.t_depth = self.l_depth = 1.0
-        self.t_ema_100 = self.t_ema_500 = 0.0
-        self.l_ema_100 = self.l_ema_500 = self.l_ema_2s = 0.0
+        self.t_ema_100 = self.t_ema_500 = self.t_ema_5s = 0.0
+        self.l_ema_100 = self.l_ema_500 = self.l_ema_2s = self.l_ema_10s = 0.0
         self.t_last_ms = self.l_last_ms = 0
-        self.basis_slow = 0.0
+        self.basis_slow = self.basis_fast = 0.0
         self.has_basis = False
         self.last_basis_ms = 0
         self.spot_price = 0.0
@@ -88,9 +105,12 @@ class LiveShadowState:
         self.spot_basis_slow = 0.0
         self.has_spot_basis = False
         self.last_spot_basis_ms = 0
-        self.hb_f = self.hs_f = self.hb_s = self.hs_s = 0.0
+        self.hb_f = self.hs_f = self.hb_s = self.hs_s = self.hb_10s = self.hs_10s = 0.0
         self.last_hawkes_ms = 0
+        self.t_signed_vol_5s = 0.0
+        self.last_tvol_ms = 0
         self.ewma_var = 0.25
+        self.ewma_var_slow = 0.25
         self.prev_l_mid = 0.0
         self.last_vol_ms = 0
         self.shadow_quotes = 0
@@ -114,7 +134,7 @@ class LiveShadowState:
             if self.t_prev is None:
                 self.t_prev = (bid, bq, ask, aq)
                 self.t_depth = avg_d
-                self.t_ema_100 = self.t_ema_500 = mid
+                self.t_ema_100 = self.t_ema_500 = self.t_ema_5s = mid
                 self.t_last_ms = ts_ms
             else:
                 pb, pbq, pa, paq = self.t_prev
@@ -122,11 +142,13 @@ class LiveShadowState:
                 dt = max(0, ts_ms - self.t_last_ms)
                 self.t_ofi_f = self._decay(self.t_ofi_f, dt, 100.0) + e
                 self.t_ofi_s = self._decay(self.t_ofi_s, dt, 1000.0) + e
+                self.t_ofi_10s = self._decay(self.t_ofi_10s, dt, 10000.0) + e
                 ad = 1.0 - min(0.99, math.exp(-dt / 2000.0))
                 self.t_depth = (1.0 - ad) * self.t_depth + ad * avg_d
                 if dt > 0:
                     self.t_ema_100 += (1.0 - math.exp(-dt / 100.0)) * (mid - self.t_ema_100)
                     self.t_ema_500 += (1.0 - math.exp(-dt / 500.0)) * (mid - self.t_ema_500)
+                    self.t_ema_5s += (1.0 - math.exp(-dt / 5000.0)) * (mid - self.t_ema_5s)
                 self.t_prev = (bid, bq, ask, aq)
                 self.t_last_ms = ts_ms
         else:
@@ -134,7 +156,7 @@ class LiveShadowState:
             if self.l_prev is None:
                 self.l_prev = (bid, bq, ask, aq)
                 self.l_depth = avg_d
-                self.l_ema_100 = self.l_ema_500 = self.l_ema_2s = mid
+                self.l_ema_100 = self.l_ema_500 = self.l_ema_2s = self.l_ema_10s = mid
                 self.l_last_ms = ts_ms
                 self.prev_l_mid = mid
                 self.last_vol_ms = ts_ms
@@ -144,15 +166,20 @@ class LiveShadowState:
                 dt = max(0, ts_ms - self.l_last_ms)
                 self.l_ofi_f = self._decay(self.l_ofi_f, dt, 100.0) + e
                 self.l_ofi_s = self._decay(self.l_ofi_s, dt, 1000.0) + e
+                self.l_ofi_10s = self._decay(self.l_ofi_10s, dt, 10000.0) + e
                 ad = 1.0 - min(0.99, math.exp(-dt / 2000.0))
                 self.l_depth = (1.0 - ad) * self.l_depth + ad * avg_d
                 if dt > 0:
                     self.l_ema_100 += (1.0 - math.exp(-dt / 100.0)) * (mid - self.l_ema_100)
                     self.l_ema_500 += (1.0 - math.exp(-dt / 500.0)) * (mid - self.l_ema_500)
                     self.l_ema_2s += (1.0 - math.exp(-dt / 2000.0)) * (mid - self.l_ema_2s)
+                    self.l_ema_10s += (1.0 - math.exp(-dt / 10000.0)) * (mid - self.l_ema_10s)
                     ret_bps = ((mid - self.prev_l_mid) / self.prev_l_mid) * 1e4
                     av = 1.0 - math.exp(-dt / 5000.0)
-                    self.ewma_var = (1.0 - av) * self.ewma_var + av * min(400.0, ret_bps * ret_bps)
+                    avs = 1.0 - math.exp(-dt / 60000.0)
+                    inst_v = min(400.0, ret_bps * ret_bps)
+                    self.ewma_var = (1.0 - av) * self.ewma_var + av * inst_v
+                    self.ewma_var_slow = (1.0 - avs) * self.ewma_var_slow + avs * inst_v
                     self.prev_l_mid = mid
                     self.last_vol_ms = ts_ms
                 self.l_prev = (bid, bq, ask, aq)
@@ -163,14 +190,16 @@ class LiveShadowState:
             l_mid = 0.5 * (self.l_bid + self.l_ask)
             log_b = math.log(t_mid / l_mid)
             if not self.has_basis:
-                self.basis_slow = log_b
+                self.basis_slow = self.basis_fast = log_b
                 self.has_basis = True
                 self.last_basis_ms = ts_ms
             else:
                 dt = max(0, ts_ms - self.last_basis_ms)
                 if dt > 0:
                     a = 1.0 - math.exp(-dt / 30000.0)
+                    af = 1.0 - math.exp(-dt / 1000.0)
                     self.basis_slow += a * (log_b - self.basis_slow)
+                    self.basis_fast += af * (log_b - self.basis_fast)
                     self.last_basis_ms = ts_ms
 
     def _update_spot_basis(self, ts_ms: int) -> None:
@@ -204,6 +233,8 @@ class LiveShadowState:
             self.hs_f = self._decay(self.hs_f, dt, 100.0)
             self.hb_s = self._decay(self.hb_s, dt, 1000.0)
             self.hs_s = self._decay(self.hs_s, dt, 1000.0)
+            self.hb_10s = self._decay(self.hb_10s, dt, 10000.0)
+            self.hs_10s = self._decay(self.hs_10s, dt, 10000.0)
         self.last_hawkes_ms = max(self.last_hawkes_ms, ts_ms)
         usd = max(1.0, price * qty)
         role_w = 1.1 if is_target else (0.9 if is_spot else 1.0)
@@ -211,9 +242,17 @@ class LiveShadowState:
         if is_buyer_maker:
             self.hs_f += w
             self.hs_s += w
+            self.hs_10s += w
         else:
             self.hb_f += w
             self.hb_s += w
+            self.hb_10s += w
+        if is_target:
+            dt_tv = max(0, ts_ms - self.last_tvol_ms)
+            if self.last_tvol_ms > 0:
+                self.t_signed_vol_5s = self._decay(self.t_signed_vol_5s, dt_tv, 5000.0)
+            self.last_tvol_ms = ts_ms
+            self.t_signed_vol_5s += -qty if is_buyer_maker else qty
         if is_spot and price > 0.0:
             self.spot_price = price
             self.spot_ts_ms = ts_ms
@@ -231,11 +270,19 @@ class LiveShadowState:
         hs_f = self._decay(self.hs_f, dt_h, 100.0)
         hb_s = self._decay(self.hb_s, dt_h, 1000.0)
         hs_s = self._decay(self.hs_s, dt_h, 1000.0)
+        hb_10s = self._decay(self.hb_10s, dt_h, 10000.0)
+        hs_10s = self._decay(self.hs_10s, dt_h, 10000.0)
 
         spot_disloc_bps = 0.0
         if self.has_spot_basis and (now_ms - self.spot_ts_ms) <= 2000 and self.spot_price > 0.0:
             spot_fair = self.spot_price * math.exp(self.spot_basis_slow)
             spot_disloc_bps = ((spot_fair - t_mid) / t_mid) * 1e4
+
+        dt_l = max(0, now_ms - self.l_last_ms)
+        dt_t = max(0, now_ms - self.t_last_ms)
+        dt_tv = max(0, now_ms - self.last_tvol_ms)
+        t_flow_5s = self._decay(self.t_signed_vol_5s, dt_tv, 5000.0) / max(1e-6, self.t_depth)
+        vol_burst = max(0.1, min(10.0, math.sqrt(max(1e-6, self.ewma_var) / max(1e-6, self.ewma_var_slow))))
 
         feat = np.array(
             [
@@ -244,10 +291,10 @@ class LiveShadowState:
                 ((t_micro - t_mid) / t_mid) * 1e4,
                 (self.l_bq - self.l_aq) / (self.l_bq + self.l_aq),
                 (self.t_bq - self.t_aq) / (self.t_bq + self.t_aq),
-                self._decay(self.l_ofi_f, max(0, now_ms - self.l_last_ms), 100.0) / self.l_depth,
-                self._decay(self.l_ofi_s, max(0, now_ms - self.l_last_ms), 1000.0) / self.l_depth,
-                self._decay(self.t_ofi_f, max(0, now_ms - self.t_last_ms), 100.0) / self.t_depth,
-                self._decay(self.t_ofi_s, max(0, now_ms - self.t_last_ms), 1000.0) / self.t_depth,
+                self._decay(self.l_ofi_f, dt_l, 100.0) / self.l_depth,
+                self._decay(self.l_ofi_s, dt_l, 1000.0) / self.l_depth,
+                self._decay(self.t_ofi_f, dt_t, 100.0) / self.t_depth,
+                self._decay(self.t_ofi_s, dt_t, 1000.0) / self.t_depth,
                 ((l_mid - self.l_ema_100) / l_mid) * 1e4,
                 ((l_mid - self.l_ema_500) / l_mid) * 1e4,
                 ((l_mid - self.l_ema_2s) / l_mid) * 1e4,
@@ -259,18 +306,32 @@ class LiveShadowState:
                 ((self.t_ask - self.t_bid) / t_mid) * 1e4,
                 spot_disloc_bps,
                 math.sqrt(max(1e-6, self.ewma_var)),
+                self._decay(self.l_ofi_10s, dt_l, 10000.0) / self.l_depth,
+                self._decay(self.t_ofi_10s, dt_t, 10000.0) / self.t_depth,
+                ((l_mid - self.l_ema_10s) / l_mid) * 1e4,
+                ((t_mid - self.t_ema_5s) / t_mid) * 1e4,
+                (hb_10s - hs_10s) / (hb_10s + hs_10s + 1e-6),
+                (self.basis_fast - self.basis_slow) * 1e4,
+                t_flow_5s,
+                vol_burst,
             ],
             dtype=float,
         )
         if self.model is not None:
-            alpha_bps, tox_prob = _eval_model(self.model, feat)
+            pred = _eval_model_v4(self.model, feat)
+            alpha_bps = pred["alpha_bps"]
+            tox_prob = max(pred["tox_prob"], pred["tox_down_prob"], pred["tox_up_prob"])
+            tox_down_prob = pred["tox_down_prob"]
+            tox_up_prob = pred["tox_up_prob"]
         else:
             alpha_bps = float(0.55 * feat[0] + 0.25 * feat[1] + 0.25 * feat[9] + 0.20 * feat[14])
             tox_prob = 0.0
+            tox_down_prob = 0.0
+            tox_up_prob = 0.0
 
         self.shadow_quotes += 1
         hawkes_imb = float(feat[14])
-        toxic_pull = bool(abs(alpha_bps) >= 0.35 or abs(hawkes_imb) >= 0.60)
+        toxic_pull = bool(abs(alpha_bps) >= 0.35 or abs(hawkes_imb) >= 0.60 or tox_prob >= 0.65)
         if toxic_pull:
             self.toxic_pulls += 1
         return {
@@ -278,6 +339,8 @@ class LiveShadowState:
             "spread_bps": float(feat[17]),
             "alpha_bps": float(alpha_bps),
             "toxic_prob": float(tox_prob),
+            "tox_down_prob": float(tox_down_prob),
+            "tox_up_prob": float(tox_up_prob),
             "hawkes_imb": hawkes_imb,
             "toxic_pull": toxic_pull,
         }

@@ -316,3 +316,175 @@ fn streaming_live_engine_emits_exact_fills_and_clamps_out_of_order_ticks() {
     // Bought 1 @ 100.0, marked at exit best bid 100.4 -> +$0.40 unrealized net P&L
     assert!((snap.net_pnl_usd - 0.40).abs() < 1e-6, "got {}", snap.net_pnl_usd);
 }
+
+fn synthetic_linear_bundle(
+    fair_weights: Vec<f64>,
+    tox_down_intercept: Option<f64>,
+    tox_up_intercept: Option<f64>,
+) -> hft_core::model::ModelBundle {
+    use hft_core::features::{FEATURE_NAMES, NUM_FEATURES};
+    use hft_core::model::{ModelBundle, PredictorModel};
+    ModelBundle {
+        version: "v4-test".to_string(),
+        symbol: "TEST".to_string(),
+        train_window: "test".to_string(),
+        feature_names: FEATURE_NAMES.iter().map(|s| (*s).to_string()).collect(),
+        scaler_mean: vec![0.0; NUM_FEATURES],
+        scaler_std: vec![1.0; NUM_FEATURES],
+        fair_model: PredictorModel::Linear {
+            intercept: 0.0,
+            weights: fair_weights,
+        },
+        toxic_model: None,
+        meso_model: None,
+        toxic_down_model: tox_down_intercept.map(|intercept| PredictorModel::Linear {
+            intercept,
+            weights: vec![0.0; NUM_FEATURES],
+        }),
+        toxic_up_model: tox_up_intercept.map(|intercept| PredictorModel::Linear {
+            intercept,
+            weights: vec![0.0; NUM_FEATURES],
+        }),
+        horizon_ms: 1000,
+    }
+}
+
+#[test]
+fn hawkes_unwind_profit_guard_blocks_loss_exit_unless_stop_alpha_triggers() {
+    use hft_core::features::NUM_FEATURES;
+    use hft_core::strategy::{HawkesHybridConfig, HawkesHybridStrategy};
+
+    // Weight 1.0 on basis_dislocation_bps (feature 0):
+    // Leader above Target => positive entry alpha; Leader below Target => negative alpha.
+    let mut w = vec![0.0; NUM_FEATURES];
+    w[0] = 1.0;
+    let bundle = synthetic_linear_bundle(w, None, None);
+
+    let run_with_stop = |stop_alpha_bps: f64, leader_drop_bid: i64, leader_drop_ask: i64| {
+        let records = vec![
+            // Warmup at t=900 so basis_slow initializes aligned (basis_dislocation_bps = 0, no entry yet)
+            make_quote(900, 900, 1, StreamId::LeaderQuote, 100 * SCALE, 5 * SCALE, 100 * SCALE + 20_000_000, 5 * SCALE),
+            make_quote(900, 900, 2, StreamId::TargetQuote, 100 * SCALE, 5 * SCALE, 100 * SCALE + 20_000_000, 5 * SCALE),
+            // Entry window: Leader leads +3 bps -> opens Long #1 @ 100.00
+            make_quote(1000, 1000, 3, StreamId::LeaderQuote, 100 * SCALE + 3_000_000, 5 * SCALE, 100 * SCALE + 23_000_000, 5 * SCALE),
+            make_quote(1000, 1000, 4, StreamId::TargetQuote, 100 * SCALE, 5 * SCALE, 100 * SCALE + 20_000_000, 5 * SCALE),
+            // Leader normalizes at t=1015 (before min_quote_life_ms/2 = 25ms) so Long #1 fills once and no Long #2 opens
+            make_quote(1015, 1015, 5, StreamId::LeaderQuote, 100 * SCALE, 5 * SCALE, 100 * SCALE + 20_000_000, 5 * SCALE),
+            make_trade(1020, 1020, 6, StreamId::TargetTrade, 100 * SCALE, 20 * SCALE, true),
+            // Price drops below entry; Ask at 99.90 would realize a loss relative to 100.00 entry.
+            make_quote(1040, 1040, 7, StreamId::LeaderQuote, leader_drop_bid, 5 * SCALE, leader_drop_ask, 5 * SCALE),
+            make_quote(1041, 1041, 8, StreamId::TargetQuote, 99 * SCALE + 80_000_000, 5 * SCALE, 99 * SCALE + 90_000_000, 5 * SCALE),
+            // After min_quote_life_ms (50ms from 1020) expires, 1075 cancels the old Ask and 1085 places the new Ask.
+            make_quote(1075, 1075, 9, StreamId::TargetQuote, 99 * SCALE + 80_000_000, 5 * SCALE, 99 * SCALE + 90_000_000, 5 * SCALE),
+            make_quote(1085, 1085, 10, StreamId::TargetQuote, 99 * SCALE + 80_000_000, 5 * SCALE, 99 * SCALE + 90_000_000, 5 * SCALE),
+            // Aggressive buyer lifts up to 100.00 (still below 100.10 profit guard, at/above 99.90 stop unwind)
+            make_trade(1100, 1100, 11, StreamId::TargetTrade, 100 * SCALE, 25 * SCALE, false),
+        ];
+        let hdr = test_header(&records);
+        let sim_cfg = SimConfig {
+            feed_latency_ms: 0,
+            order_latency_ms: 5,
+            cancel_latency_ms: 5,
+            taker_slippage_bps: 0.0,
+            cancel_ahead_ratio: 0.0,
+            fees: FeeSchedule { maker_bps: 0.0, taker_bps: 4.0 },
+        };
+        let cfg = HawkesHybridConfig {
+            order_notional_usd: 1000.0,
+            max_pos_notional_usd: 5000.0,
+            min_half_spread_bps: 10.0,
+            spread_capture_mult: 0.0,
+            vol_spread_mult: 0.0,
+            gamma_bps: 25.0,
+            toxic_cancel_bps: 100.0,
+            hawkes_toxic_thresh: 10.0,
+            min_improve_spread_ticks: 10,
+            reprice_deadband_ticks: 0,
+            min_quote_life_ms: 50,
+            decision_interval_ms: 1,
+            fair_alpha_scale: 1.0,
+            entry_alpha_bps: 1.0,
+            unwind_min_edge_bps: 5.0,
+            unwind_stop_alpha_bps: stop_alpha_bps,
+            qi_confirm_min: -1.0,
+            ..HawkesHybridConfig::default()
+        };
+        let mut strat = HawkesHybridStrategy::new(cfg, Some(bundle.clone()));
+        let mut engine = SimEngine::new(hdr, sim_cfg, RiskConfig::default(), true);
+        let mut fills = Vec::new();
+        for rec in records {
+            engine.step_live_tick(rec, &mut strat);
+            fills.extend(engine.drain_fills());
+        }
+        let sum = engine.finalize(&mut strat);
+        (sum, fills)
+    };
+
+    // Mild dip (basis ~ 0) with high stop threshold -> profit guard holds Ask >= 100.10, blocks loss fill during tape
+    // (position closes only via terminal markout at tape end -> 1 maker entry + 1 terminal taker).
+    let (guarded, g_fills) = run_with_stop(50.0, 99 * SCALE + 80_000_000, 99 * SCALE + 90_000_000);
+    assert_eq!(guarded.maker_fills, 1, "profit guard should block maker unwind below entry+edge; fills={:?}", g_fills);
+    assert_eq!(guarded.taker_fills, 1, "unclosed inventory flattens at end of tape; fills={:?}", g_fills);
+    assert!(guarded.final_inventory_e8 > 0, "inventory must remain open until end under profit guard");
+
+    // Mild bearish signal (-3 bps <= -2.0 stop threshold) -> stop bypass allows maker unwind @ 99.90.
+    let (stopped, s_fills) = run_with_stop(2.0, 99 * SCALE + 77_000_000, 99 * SCALE + 87_000_000);
+    assert_eq!(stopped.maker_fills, 2, "stop-alpha reversal should allow urgent maker unwind fill; fills={:?}", s_fills);
+    assert_eq!(s_fills[1].side, Side::Sell);
+    assert!(s_fills[1].price_usd < 100.0, "stop unwind should fill below entry when stop alpha flips, got {}", s_fills[1].price_usd);
+    assert!(stopped.final_inventory_e8.abs() < SCALE, "inventory should be nearly flat after stop unwind, got {}", stopped.final_inventory_e8);
+}
+
+#[test]
+fn hawkes_bidirectional_toxicity_down_model_pulls_bids_keeps_asks() {
+    use hft_core::features::NUM_FEATURES;
+    use hft_core::strategy::{HawkesHybridConfig, HawkesHybridStrategy};
+
+    // High tox_down (~0.982 > 0.55) pulls Bid while low tox_up (~0.018 <= 0.55) keeps Ask quoting.
+    let bundle = synthetic_linear_bundle(vec![0.0; NUM_FEATURES], Some(4.0), Some(-4.0));
+    let records = vec![
+        make_quote(1000, 1000, 1, StreamId::LeaderQuote, 100 * SCALE, 5 * SCALE, 100 * SCALE + 20_000_000, 5 * SCALE),
+        make_quote(1000, 1000, 2, StreamId::TargetQuote, 100 * SCALE, 5 * SCALE, 100 * SCALE + 20_000_000, 5 * SCALE),
+        // Sell sweeps bid at 100.00 -> Bid should NOT have been posted
+        make_trade(1020, 1020, 3, StreamId::TargetTrade, 100 * SCALE, 20 * SCALE, true),
+        // Buy lifts ask at 100.20 -> Ask SHOULD still be active and fill
+        make_trade(1030, 1030, 4, StreamId::TargetTrade, 100 * SCALE + 20_000_000, 20 * SCALE, false),
+    ];
+    let hdr = test_header(&records);
+    let sim_cfg = SimConfig {
+        feed_latency_ms: 0,
+        order_latency_ms: 5,
+        cancel_latency_ms: 5,
+        taker_slippage_bps: 0.0,
+        cancel_ahead_ratio: 0.0,
+        fees: FeeSchedule { maker_bps: 0.0, taker_bps: 4.0 },
+    };
+    let cfg = HawkesHybridConfig {
+        order_notional_usd: 1000.0,
+        max_pos_notional_usd: 5000.0,
+        min_half_spread_bps: 1.0,
+        spread_capture_mult: 0.5,
+        vol_spread_mult: 0.0,
+        toxic_cancel_bps: 50.0,
+        hawkes_toxic_thresh: 10.0,
+        max_toxic_prob: 0.55,
+        min_improve_spread_ticks: 10,
+        reprice_deadband_ticks: 0,
+        min_quote_life_ms: 1,
+        decision_interval_ms: 1,
+        entry_alpha_bps: 0.0,
+        qi_confirm_min: -1.0,
+        ..HawkesHybridConfig::default()
+    };
+    let mut strat = HawkesHybridStrategy::new(cfg, Some(bundle));
+    let mut engine = SimEngine::new(hdr, sim_cfg, RiskConfig::default(), true);
+    let mut fills = Vec::new();
+    for rec in records {
+        engine.step_live_tick(rec, &mut strat);
+        fills.extend(engine.drain_fills());
+    }
+    let snap = engine.snapshot();
+    assert_eq!(fills.len(), 1, "only Ask fill should occur under tox_down emergency pull, got {:?}", fills);
+    assert_eq!(fills[0].side, Side::Sell, "Ask should remain quoting when only tox_down is high");
+    assert!(snap.position_qty < -9.0, "Ask fill should result in short inventory, got {}", snap.position_qty);
+}

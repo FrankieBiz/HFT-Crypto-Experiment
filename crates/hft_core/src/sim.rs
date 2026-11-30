@@ -174,6 +174,7 @@ struct ClientReport {
     seq: u64,
     client_order_id: u64,
     side: Side,
+    price_e8: i64,
     delta_filled_e8: i64,
     terminal: bool,
 }
@@ -255,6 +256,8 @@ pub struct StrategyContext<'a> {
     pub tick_size_e8: i64,
     pub lot_size_e8: i64,
     pub position_e8: i64,
+    pub avg_entry_price_e8: i64,
+    pub pos_age_ms: i64,
     pub cash_e8: i128,
     pub equity_usd: f64,
     pub client_open_orders: &'a [ClientOrderView],
@@ -276,6 +279,8 @@ pub struct ClientOrderView {
 struct ClientTracker {
     orders: Vec<ClientOrderView>,
     client_position_e8: i64,
+    client_avg_entry_e8: i64,
+    client_pos_open_ms: i64,
     next_id: u64,
 }
 
@@ -284,6 +289,8 @@ impl ClientTracker {
         Self {
             orders: Vec::with_capacity(16),
             client_position_e8: 0,
+            client_avg_entry_e8: 0,
+            client_pos_open_ms: 0,
             next_id: 1,
         }
     }
@@ -306,10 +313,29 @@ impl ClientTracker {
 
     fn apply_report(&mut self, rep: &ClientReport) {
         if rep.delta_filled_e8 > 0 {
-            match rep.side {
-                Side::Buy => self.client_position_e8 += rep.delta_filled_e8,
-                Side::Sell => self.client_position_e8 -= rep.delta_filled_e8,
+            let prev_pos = self.client_position_e8;
+            let signed_delta = match rep.side {
+                Side::Buy => rep.delta_filled_e8,
+                Side::Sell => -rep.delta_filled_e8,
+            };
+            let new_pos = prev_pos + signed_delta;
+            if new_pos == 0 {
+                self.client_avg_entry_e8 = 0;
+                self.client_pos_open_ms = 0;
+            } else if prev_pos == 0 || (prev_pos > 0) != (new_pos > 0) {
+                self.client_avg_entry_e8 = rep.price_e8;
+                self.client_pos_open_ms = rep.rx_ms;
+            } else if (prev_pos > 0 && signed_delta > 0) || (prev_pos < 0 && signed_delta < 0) {
+                let prev_abs = prev_pos.abs() as i128;
+                let d_abs = rep.delta_filled_e8 as i128;
+                let tot = prev_abs + d_abs;
+                if tot > 0 {
+                    self.client_avg_entry_e8 =
+                        ((prev_abs * self.client_avg_entry_e8 as i128 + d_abs * rep.price_e8 as i128) / tot)
+                            as i64;
+                }
             }
+            self.client_position_e8 = new_pos;
         }
         if rep.terminal {
             self.orders.retain(|o| o.client_order_id != rep.client_order_id);
@@ -738,6 +764,7 @@ impl SimEngine {
                                 seq: self.rep_seq,
                                 client_order_id,
                                 side: o.side,
+                                price_e8: 0,
                                 delta_filled_e8: 0,
                                 terminal: true,
                             });
@@ -759,6 +786,7 @@ impl SimEngine {
                                 seq: self.rep_seq,
                                 client_order_id: o.client_order_id,
                                 side: o.side,
+                                price_e8: 0,
                                 delta_filled_e8: 0,
                                 terminal: true,
                             });
@@ -781,6 +809,7 @@ impl SimEngine {
                             seq: self.rep_seq,
                             client_order_id,
                             side,
+                            price_e8: 0,
                             delta_filled_e8: 0,
                             terminal: true,
                         });
@@ -794,6 +823,7 @@ impl SimEngine {
                             seq: self.rep_seq,
                             client_order_id,
                             side,
+                            price_e8: 0,
                             delta_filled_e8: 0,
                             terminal: true,
                         });
@@ -868,6 +898,7 @@ impl SimEngine {
                                 seq: self.rep_seq,
                                 client_order_id,
                                 side,
+                                price_e8: exec_px_e8,
                                 delta_filled_e8: fill_qty,
                                 terminal: true,
                             });
@@ -885,6 +916,7 @@ impl SimEngine {
                                     seq: self.rep_seq,
                                     client_order_id,
                                     side,
+                                    price_e8: 0,
                                     delta_filled_e8: 0,
                                     terminal: true,
                                 });
@@ -1005,10 +1037,19 @@ impl SimEngine {
 
             let t0 = std::time::Instant::now();
             self.client_decisions += 1;
+            let pos_age_ms = if self.client_tracker.client_position_e8 != 0
+                && self.client_tracker.client_pos_open_ms > 0
+            {
+                (now_ms - self.client_tracker.client_pos_open_ms).max(0)
+            } else {
+                0
+            };
             let ctx = StrategyContext {
                 tick_size_e8: self.header.tick_size_e8,
                 lot_size_e8: self.header.lot_size_e8,
                 position_e8: self.client_tracker.client_position_e8,
+                avg_entry_price_e8: self.client_tracker.client_avg_entry_e8,
+                pos_age_ms,
                 cash_e8: self.account.cash_e8,
                 equity_usd: eq_now_usd,
                 client_open_orders: &self.client_tracker.orders,
@@ -1448,6 +1489,7 @@ fn process_quote_fills(
                 seq: *rep_seq,
                 client_order_id: o.client_order_id,
                 side: o.side,
+                price_e8: o.price_e8,
                 delta_filled_e8: rem,
                 terminal: true,
             });
@@ -1532,6 +1574,7 @@ fn process_trade_fills(
                 seq: *rep_seq,
                 client_order_id: o.client_order_id,
                 side: o.side,
+                price_e8: o.price_e8,
                 delta_filled_e8: rem,
                 terminal: true,
             });
@@ -1574,6 +1617,7 @@ fn process_trade_fills(
                     seq: *rep_seq,
                     client_order_id: o.client_order_id,
                     side: o.side,
+                    price_e8: o.price_e8,
                     delta_filled_e8: fill_qty,
                     terminal: term,
                 });

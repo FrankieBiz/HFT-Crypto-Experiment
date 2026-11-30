@@ -124,7 +124,22 @@ pub struct ModelBundle {
     pub scaler_std: Vec<f64>,
     pub fair_model: PredictorModel,
     pub toxic_model: Option<PredictorModel>,
+    #[serde(default)]
+    pub meso_model: Option<PredictorModel>,
+    #[serde(default)]
+    pub toxic_down_model: Option<PredictorModel>,
+    #[serde(default)]
+    pub toxic_up_model: Option<PredictorModel>,
     pub horizon_ms: i64,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ModelPrediction {
+    pub fair_1s_bps: f64,
+    pub fair_meso_bps: f64,
+    pub tox_prob: f64,
+    pub tox_down_prob: f64,
+    pub tox_up_prob: f64,
 }
 
 impl ModelBundle {
@@ -159,8 +174,10 @@ impl ModelBundle {
             return Err("scaler dimension mismatch".into());
         }
         Self::validate_predictor(&self.fair_model)?;
-        if let Some(m) = &self.toxic_model {
-            Self::validate_predictor(m)?;
+        for extra in [&self.toxic_model, &self.meso_model, &self.toxic_down_model, &self.toxic_up_model] {
+            if let Some(m) = extra {
+                Self::validate_predictor(m)?;
+            }
         }
         Ok(())
     }
@@ -246,17 +263,46 @@ impl ModelBundle {
     }
 
     #[inline]
-    pub fn infer(&self, raw: &[f64; NUM_FEATURES]) -> (f64, f64) {
-        let x = self.standardize(raw);
-        let fair_bps = self.fair_model.predict(&x);
-        let toxic_prob = match &self.toxic_model {
+    fn logistic_prob(model: &Option<PredictorModel>, x: &[f64; NUM_FEATURES]) -> f64 {
+        match model {
             Some(m) => {
-                let logit = m.predict(&x).clamp(-20.0, 20.0);
+                let logit = m.predict(x).clamp(-20.0, 20.0);
                 1.0 / (1.0 + (-logit).exp())
             }
             None => 0.0,
+        }
+    }
+
+    #[inline]
+    pub fn infer_all(&self, raw: &[f64; NUM_FEATURES]) -> ModelPrediction {
+        let x = self.standardize(raw);
+        let fair_1s_bps = self.fair_model.predict(&x);
+        let fair_meso_bps = match &self.meso_model {
+            Some(m) => m.predict(&x),
+            None => fair_1s_bps,
         };
-        (fair_bps, toxic_prob)
+        let tox_prob = Self::logistic_prob(&self.toxic_model, &x);
+        let tox_down_prob = match &self.toxic_down_model {
+            Some(_) => Self::logistic_prob(&self.toxic_down_model, &x),
+            None => tox_prob,
+        };
+        let tox_up_prob = match &self.toxic_up_model {
+            Some(_) => Self::logistic_prob(&self.toxic_up_model, &x),
+            None => tox_prob,
+        };
+        ModelPrediction {
+            fair_1s_bps,
+            fair_meso_bps,
+            tox_prob,
+            tox_down_prob,
+            tox_up_prob,
+        }
+    }
+
+    #[inline]
+    pub fn infer(&self, raw: &[f64; NUM_FEATURES]) -> (f64, f64) {
+        let p = self.infer_all(raw);
+        (p.fair_1s_bps, p.tox_prob)
     }
 }
 
@@ -328,9 +374,9 @@ mod tests {
         };
         let x = [0.1; NUM_FEATURES];
         let y = mlp.predict(&x);
-        // layer 0: sum = 20*0.5*0.1 = 1.0 -> [1.1, 0.9]
-        // layer 1: 1.1*1.0 - 0.9*0.5 + 0.25 = 0.9
-        assert!((y - 0.9).abs() < 1e-12);
+        let z0 = (NUM_FEATURES as f64) * 0.5 * 0.1;
+        let expected_y = (z0 + 0.1) * 1.0 - (z0 - 0.1) * 0.5 + 0.25;
+        assert!((y - expected_y).abs() < 1e-12);
 
         let gbdt = PredictorModel::Gbdt {
             base_score: 0.5,

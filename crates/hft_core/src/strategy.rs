@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::features::FeatureEngine;
-use crate::model::{ModelBundle, OnlineAdaptiveBias};
+use crate::model::{ModelBundle, ModelPrediction, OnlineAdaptiveBias};
 use crate::sim::{ClientCommand, ClientOrderView, HftStrategy, StrategyContext};
 use crate::types::{
     round_lot_down, round_to_tick_down, round_to_tick_up, OrderKind, Side, StreamId, TickRecord,
@@ -57,11 +57,31 @@ pub struct HawkesHybridConfig {
     pub fair_alpha_scale: f64,
     #[serde(default)]
     pub entry_alpha_bps: f64,
+    #[serde(default)]
+    pub meso_weight: f64,
+    #[serde(default)]
+    pub maker_fee_bps: f64,
+    #[serde(default)]
+    pub unwind_min_edge_bps: f64,
+    #[serde(default)]
+    pub unwind_stop_alpha_bps: f64,
+    #[serde(default)]
+    pub max_hold_ms: i64,
+    #[serde(default)]
+    pub entry_alpha_vol_mult: f64,
+    #[serde(default = "default_neg_one")]
+    pub qi_confirm_min: f64,
+    #[serde(default)]
+    pub passive_entry_cushion_bps: f64,
     // Parametric fallback weights when no ML ModelBundle is supplied
     pub w_basis: f64,
     pub w_leader_micro: f64,
     pub w_leader_ret: f64,
     pub w_hawkes: f64,
+}
+
+fn default_neg_one() -> f64 {
+    -1.0
 }
 
 impl Default for HawkesHybridConfig {
@@ -89,6 +109,14 @@ impl Default for HawkesHybridConfig {
             max_feed_stale_ms: 2_000,
             fair_alpha_scale: 1.0,
             entry_alpha_bps: 0.35,
+            meso_weight: 0.0,
+            maker_fee_bps: 0.0,
+            unwind_min_edge_bps: 0.0,
+            unwind_stop_alpha_bps: 0.0,
+            max_hold_ms: 0,
+            entry_alpha_vol_mult: 0.0,
+            qi_confirm_min: -1.0,
+            passive_entry_cushion_bps: 0.0,
             w_basis: 0.55,
             w_leader_micro: 0.25,
             w_leader_ret: 0.25,
@@ -353,17 +381,27 @@ impl HftStrategy for HawkesHybridStrategy {
         let mid = book.mid_f64();
         let f = features.extract(now_ms);
 
-        let (raw_fair_bps, toxic_prob) = match &self.model {
-            Some(m) => m.infer(&f),
+        let pred = match &self.model {
+            Some(m) => m.infer_all(&f),
             None => {
                 // Deterministic structural cross-asset lead-lag + Hawkes impulse
                 let fair = self.cfg.w_basis * f[0]
                     + self.cfg.w_leader_micro * f[1]
                     + self.cfg.w_leader_ret * (f[9] + 0.4 * f[10])
                     + self.cfg.w_hawkes * f[14];
-                (fair, 0.0)
+                ModelPrediction {
+                    fair_1s_bps: fair,
+                    fair_meso_bps: fair,
+                    tox_prob: 0.0,
+                    tox_down_prob: 0.0,
+                    tox_up_prob: 0.0,
+                }
             }
         };
+        let w_m = self.cfg.meso_weight.clamp(0.0, 1.0);
+        let raw_fair_bps = (1.0 - w_m) * pred.fair_1s_bps + w_m * pred.fair_meso_bps;
+        let tox_down = pred.tox_down_prob;
+        let tox_up = pred.tox_up_prob;
 
         let horizon_ms = self.model.as_ref().map(|m| m.horizon_ms).unwrap_or(1_000);
         self.online_bias
@@ -373,11 +411,13 @@ impl HftStrategy for HawkesHybridStrategy {
         let alpha_bps = (raw_fair_bps + self.online_bias.bias_bps) * self.cfg.fair_alpha_scale;
         let hawkes_imb = f[14];
 
-        // Immediate emergency toxicity shield: pull exposed side IMMEDIATELY without waiting for decision_interval_ms!
-        let bid_emergency_pull =
-            entry_signal_bps < -self.cfg.toxic_cancel_bps || hawkes_imb < -self.cfg.hawkes_toxic_thresh;
-        let ask_emergency_pull =
-            entry_signal_bps > self.cfg.toxic_cancel_bps || hawkes_imb > self.cfg.hawkes_toxic_thresh;
+        // Immediate emergency toxicity shield: pull exposed side IMMEDIATELY using bidirectional toxicity!
+        let bid_emergency_pull = entry_signal_bps < -self.cfg.toxic_cancel_bps
+            || hawkes_imb < -self.cfg.hawkes_toxic_thresh
+            || tox_down > self.cfg.max_toxic_prob;
+        let ask_emergency_pull = entry_signal_bps > self.cfg.toxic_cancel_bps
+            || hawkes_imb > self.cfg.hawkes_toxic_thresh
+            || tox_up > self.cfg.max_toxic_prob;
 
         if bid_emergency_pull || ask_emergency_pull {
             for o in ctx.client_open_orders {
@@ -408,11 +448,18 @@ impl HftStrategy for HawkesHybridStrategy {
         let pos_usd = (ctx.position_e8 as f64 / SCALE as f64) * mid;
         let q_norm = (pos_usd / self.cfg.max_pos_notional_usd).clamp(-1.5, 1.5);
 
-        // Opportunistic Cross-Pair Taker Sweep when predicted dislocation clears taker fees + spread
+        // Opportunistic Cross-Pair Taker Sweep when multi-horizon edge clears taker fees + spread
         if self.cfg.enable_taker && now_ms - self.last_taker_ms >= self.cfg.taker_cooldown_ms {
             let spread_bps = book.spread_bps();
             let req_edge = self.cfg.taker_fee_bps + 0.5 * spread_bps + self.cfg.taker_edge_buffer_bps;
-            if alpha_bps > req_edge && pos_usd < self.cfg.max_pos_notional_usd * 0.8 {
+            let taker_sig = if pred.fair_meso_bps.abs() > alpha_bps.abs()
+                && pred.fair_meso_bps.signum() == alpha_bps.signum()
+            {
+                pred.fair_meso_bps * self.cfg.fair_alpha_scale
+            } else {
+                alpha_bps
+            };
+            if taker_sig > req_edge && tox_up <= self.cfg.max_toxic_prob && pos_usd < self.cfg.max_pos_notional_usd * 0.8 {
                 out_cmds.push(ClientCommand::Submit {
                     client_order_id: 0,
                     side: Side::Buy,
@@ -421,7 +468,7 @@ impl HftStrategy for HawkesHybridStrategy {
                     qty_e8,
                 });
                 self.last_taker_ms = now_ms;
-            } else if alpha_bps < -req_edge && pos_usd > -self.cfg.max_pos_notional_usd * 0.8 {
+            } else if taker_sig < -req_edge && tox_down <= self.cfg.max_toxic_prob && pos_usd > -self.cfg.max_pos_notional_usd * 0.8 {
                 out_cmds.push(ClientCommand::Submit {
                     client_order_id: 0,
                     side: Side::Sell,
@@ -433,28 +480,40 @@ impl HftStrategy for HawkesHybridStrategy {
             }
         }
 
-        // Dynamic Avellaneda-Stoikov reservation + asymmetric adverse-selection widening
+        // Dynamic Avellaneda-Stoikov reservation + fee floor + bidirectional adverse-selection widening
         let vol_bps = features.ewma_vol_bps();
         let spread_bps = book.spread_bps();
+        let fee_half = if self.cfg.maker_fee_bps > 0.0 {
+            self.cfg.maker_fee_bps + 0.15
+        } else {
+            0.0
+        };
         let base_half = self
             .cfg
             .min_half_spread_bps
+            .max(fee_half)
             .max(self.cfg.spread_capture_mult * spread_bps + self.cfg.vol_spread_mult * vol_bps);
 
         let inv_skew_bps = q_norm * self.cfg.gamma_bps;
-        let toxic_pen = if toxic_prob > self.cfg.max_toxic_prob {
-            2.5 * (toxic_prob - self.cfg.max_toxic_prob) * 10.0
+        let tox_floor = 0.5 * self.cfg.max_toxic_prob;
+        let bid_tox_pen = if tox_down > tox_floor {
+            self.cfg.passive_entry_cushion_bps + (tox_down - tox_floor) * 12.0
+        } else {
+            0.0
+        };
+        let ask_tox_pen = if tox_up > tox_floor {
+            self.cfg.passive_entry_cushion_bps + (tox_up - tox_floor) * 12.0
         } else {
             0.0
         };
 
         // Widen exposed side sharply against unfavorable directional pressure
         let bid_offset = base_half
-            + toxic_pen
+            + bid_tox_pen
             + (-alpha_bps).max(0.0) * self.cfg.toxic_widen_mult
             + (-hawkes_imb).max(0.0) * 0.5;
         let ask_offset = base_half
-            + toxic_pen
+            + ask_tox_pen
             + alpha_bps.max(0.0) * self.cfg.toxic_widen_mult
             + hawkes_imb.max(0.0) * 0.5;
 
@@ -479,18 +538,55 @@ impl HftStrategy for HawkesHybridStrategy {
             }
         }
 
+        // Entry-cost profit floor on unwind: never sell longs / cover shorts below entry+fees
+        // unless inventory approaches limits, max hold expires, or signal sharply reverses.
+        if ctx.avg_entry_price_e8 > 0
+            && (self.cfg.unwind_min_edge_bps > 0.0 || self.cfg.maker_fee_bps > 0.0)
+        {
+            let target_edge = (2.0 * self.cfg.maker_fee_bps + self.cfg.unwind_min_edge_bps) * 1e-4;
+            let hold_expired = self.cfg.max_hold_ms > 0 && ctx.pos_age_ms >= self.cfg.max_hold_ms;
+            if has_long_to_unwind {
+                let stop_flipped = self.cfg.unwind_stop_alpha_bps > 0.0
+                    && entry_signal_bps <= -self.cfg.unwind_stop_alpha_bps;
+                if q_norm < 0.85 && !stop_flipped && !hold_expired {
+                    let min_ask = round_to_tick_up(
+                        ((ctx.avg_entry_price_e8 as f64) * (1.0 + target_edge)).round() as i64,
+                        ctx.tick_size_e8,
+                    );
+                    ask_e8 = ask_e8.max(min_ask);
+                }
+            } else if has_short_to_unwind {
+                let stop_flipped = self.cfg.unwind_stop_alpha_bps > 0.0
+                    && entry_signal_bps >= self.cfg.unwind_stop_alpha_bps;
+                if q_norm > -0.85 && !stop_flipped && !hold_expired {
+                    let max_bid = round_to_tick_down(
+                        ((ctx.avg_entry_price_e8 as f64) * (1.0 - target_edge)).round() as i64,
+                        ctx.tick_size_e8,
+                    );
+                    bid_e8 = bid_e8.min(max_bid);
+                }
+            }
+        }
+
         // Strict Post-Only guard: never cross opposite BBO
         bid_e8 = bid_e8.min(book.ask_e8 - ctx.tick_size_e8);
         ask_e8 = ask_e8.max(book.bid_e8 + ctx.tick_size_e8);
 
-        // Directional conviction gate uses unbiased model forecast (never accumulated bias drift)
-        let want_open_buy = entry_signal_bps >= self.cfg.entry_alpha_bps
+        // Directional conviction gate uses volatility-adaptive unbiased forecast + L1 imbalance confirm
+        let eff_entry_alpha = self
+            .cfg
+            .entry_alpha_bps
+            .max(self.cfg.entry_alpha_vol_mult * vol_bps);
+        let t_qi = f[4];
+        let want_open_buy = entry_signal_bps >= eff_entry_alpha
             && !bid_emergency_pull
-            && toxic_prob <= self.cfg.max_toxic_prob
+            && tox_down <= self.cfg.max_toxic_prob
+            && t_qi >= self.cfg.qi_confirm_min
             && pos_usd < self.cfg.max_pos_notional_usd * 0.92;
-        let want_open_sell = entry_signal_bps <= -self.cfg.entry_alpha_bps
+        let want_open_sell = entry_signal_bps <= -eff_entry_alpha
             && !ask_emergency_pull
-            && toxic_prob <= self.cfg.max_toxic_prob
+            && tox_up <= self.cfg.max_toxic_prob
+            && t_qi <= -self.cfg.qi_confirm_min
             && pos_usd > -self.cfg.max_pos_notional_usd * 0.92;
 
         let allow_buy = want_open_buy

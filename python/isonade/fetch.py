@@ -298,7 +298,9 @@ def dump_causal_dataset(
     primary_horizon_ms: int = 1000,
 ) -> dict:
     if out_bin.exists() and out_meta.exists():
-        return json.loads(out_meta.read_text())
+        meta = json.loads(out_meta.read_text())
+        if int(meta.get("num_features", 0)) == 28 and "ret_15s_bps" in meta.get("target_names", []):
+            return meta
     cmd = [
         str(hft_cli_bin),
         "dump-dataset",

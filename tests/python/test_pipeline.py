@@ -65,8 +65,8 @@ def _build_synthetic_market_zips(base_dir: Path, start_ms: int, n_steps: int = 3
 
 def test_end_to_end_ingest_train_and_replay(tmp_path: Path) -> None:
     assert HFT_CLI.exists(), "Build release binary first with cargo build --release"
-    z_tr = _build_synthetic_market_zips(tmp_path / "raw_tr", 1_700_000_000_000, n_steps=350)
-    z_va = _build_synthetic_market_zips(tmp_path / "raw_va", 1_700_000_200_000, n_steps=350)
+    z_tr = _build_synthetic_market_zips(tmp_path / "raw_tr", 1_700_000_000_000, n_steps=400)
+    z_va = _build_synthetic_market_zips(tmp_path / "raw_va", 1_700_000_200_000, n_steps=400)
 
     tape_tr = tmp_path / "tr.htick"
     tape_va = tmp_path / "va.htick"
@@ -101,7 +101,8 @@ def test_end_to_end_ingest_train_and_replay(tmp_path: Path) -> None:
     dump_causal_dataset(tape_va, b_va, m_va, HFT_CLI, sample_interval_ms=200)
 
     X_tr, y_tr, _ = load_causal_binary(b_tr, m_tr)
-    assert X_tr.shape[1] == 20
+    assert X_tr.shape[1] == 28
+    assert y_tr.shape[1] == 8
     assert len(X_tr) > 50
 
     model_path = tmp_path / "model.json"

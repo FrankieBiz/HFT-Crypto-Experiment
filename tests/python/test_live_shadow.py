@@ -11,10 +11,10 @@ from isonade.live_shadow import LiveShadowState, RustLivePaperBridge, resolve_pa
 
 def test_live_shadow_state_updates_and_evaluates_offline() -> None:
     model_bundle = {
-        "scaler_mean": [0.0] * 20,
-        "scaler_std": [1.0] * 20,
-        "fair_model": {"kind": "linear", "intercept": 0.1, "weights": [0.5] + [0.0] * 19},
-        "toxic_model": {"kind": "linear", "intercept": -1.0, "weights": [0.0] * 20},
+        "scaler_mean": [0.0] * 28,
+        "scaler_std": [1.0] * 28,
+        "fair_model": {"kind": "linear", "intercept": 0.1, "weights": [0.5] + [0.0] * 27},
+        "toxic_model": {"kind": "linear", "intercept": -1.0, "weights": [0.0] * 28},
     }
     st = LiveShadowState(model_bundle=model_bundle)
     st.on_book(False, 100.0, 5.0, 100.1, 5.0, 1000)

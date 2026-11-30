@@ -1,20 +1,21 @@
-# Isonade — Microsecond Cross-Market HFT Engine & Strategy Proofs
+# Isonade — Microsecond Cross-Market HFT Engine & V4 Strategy Proofs
 
 **Isonade** is a compiled **Rust + Python** cross-market microstructure research, discrete-event simulation, and 24/7 shadow-paper engine for **crypto perpetuals** (`USDC`-margined Binance Futures pairs led by `*USDT` perpetuals & Spot `aggTrades`, plus Bybit `ob200` linear perpetuals led by Binance `aggTrades`).
 
 > **Execution Boundary:** Crypto perpetuals trade 24/7/365. All workflows run either offline on verified historical market archives or in **`$0` read-only live WebSocket paper mode** (`make live-paper`), streaming live `fstream.binance.com` + `data-stream.binance.vision` feeds into Rust `hft_cli live-paper`. No exchange credentials or live order-submission paths are enabled.
 
-## Verified Proof Summary
+## V4 Proof Summary
 
-See **[proofs/README.md](proofs/README.md)** for full sealed out-of-sample ablations, charts, JSON logs, and compute benchmarks:
+See **[proofs/README.md](proofs/README.md)** for full sealed out-of-sample ablations, charts, JSON logs, and compute benchmarks (comparing V3 -> V4 across all 5 pairs):
 
-- **Engine Speed:** `556k–740k` ticks/sec discrete-event replay; **`1.7–3.1 µs` p99** in-loop strategy + MLP inference on Core Ultra 9 386H.
-- **BTCUSDC (`2024-03-28..30` 72h Sealed OOS, `0/4 bps`, `q0`):** `+$10.82` (`0ms` RTT), `+$10.55` (`2ms` RTT), **`+$6.58`** (`10ms` RTT, Sharpe `+14.02`, DSR `0.505`) vs naive market maker `-$1,405.27` and OFI taker `-$1,515.80`.
-- **SOLUSDC (`2024-03-28..30` 72h Sealed OOS, `0/4 bps`, `q0`):** **`+$44.69`** (`2ms` RTT, Sharpe `+38.48`), `+$26.36` (`0ms` RTT), decaying to `-$9.63` at `10ms` RTT and `-$104.83` at `100ms` RTT vs naive MM `-$1,481.46`.
-- **ETHUSDC & Bybit `ob200` (`2026-11-22..28`):** Negative net P&L under strict `q0` queue & VIP0 fee assumptions (`ETHUSDC` `-$109.56` vs naive MM `-$1,667.03`; Bybit `SOLUSDT` `-$40.28` vs `-$1,504.05`), isolating the exact low-latency (`<= 10ms` RTT) and zero-maker regime boundary.
+- **Engine Speed:** `389k–457k` ticks/sec discrete-event replay across 28 features; **`2.13–2.50 µs` avg / `2.86–3.15 µs` p99** in-loop strategy + multi-head ML inference on Core Ultra 9 386H.
+- **`ETHUSDC` V4 (`2024-03-28..30` 72h Sealed OOS, `q0` queue, `10ms` RTT):** **`+$32.95`** (V3 `-$109.56`), **Sharpe `+17.59`** (`DSR 0.452`), **Max DD `$7.03`**, **`+0.323 bps` 2s net markout** — and stays positive even under **`VIP0 2.0/5.5 bps` fees (`+$12.99`, Sharpe `5.11`)** and sparse `200ms` RTT (`+$1.73`), vs naive MM `-$1,592.61` and OFI taker `-$1,515.02`.
+- **`SOLUSDC` V4 (`2024-03-28..30` 72h Sealed OOS, `q0` queue, `0/4 bps`):** **`+$106.05`** (`0ms` RTT, Sharpe `23.16`), `+$67.68` (`2ms` RTT, Sharpe `14.81`), **`+$15.43`** (`10ms` RTT, V3 `-$9.63`, Sharpe `+3.63`) vs naive MM `-$1,481.46`.
+- **`BTCUSDC` V4 (`2024-03-28..30` 72h Sealed OOS, `q0` queue, `0/4 bps`):** **`+$13.40`** (`10ms` RTT, 2x V3 `+$6.58`, Sharpe `+9.18`), remaining positive through `100ms` RTT (`+$13.20`) and `1.0/4.5 bps` stress (`+$0.29`), negative at `200ms` (`-$6.47`) & `VIP0 2.0/5.5` (`-$7.70`).
+- **Recent Bybit `ob200` (`2026-11-26..28` 72h Sealed OOS, `q0` queue, `0/4 bps`):** `SOLUSDT` turns positive (**`+$2.69`** at `10ms` RTT, Sharpe `+6.38`; `+$4.01` at `20ms` RTT) vs V3 `-$40.28`; `ETHUSDT` cuts losses by 79% (`-$405.88` → `-$84.29`) but remains negative OOS.
 
-![SOLUSDC Sealed OOS](proofs/charts/solusdc_oos_charts.png)
-![BTCUSDC Sealed OOS](proofs/charts/btcusdc_oos_charts.png)
+![ETHUSDC V4 Sealed OOS](proofs/charts/ethusdc_oos_charts.png)
+![SOLUSDC V4 Sealed OOS](proofs/charts/solusdc_oos_charts.png)
 
 ## System Architecture
 
@@ -25,23 +26,23 @@ Historical Archives (.zip / .csv.gz)        Live Public WebSockets (24/7, $0 Rea
 Rust Fixed-Point Ingestor (hft_cli)         Live Shadow Bridge (python/isonade/live_shadow.py)
    │  1e-8 integer prices/lots (.htick)        │  Feeds live BBO, Futures & Spot aggTrades into hft_cli
    ▼                                           ▼
-Causal Dataset & ML Trainer (train.py)      Compiled Rust Live Paper Engine (hft_core::sim)
-   │  Train-only scaler -> Ridge/MLP/GBDT      │  Simulates GTX orders, q0 queue fills, cancel-race & $ P&L
+Multi-Horizon ML Trainer (train.py)         Compiled Rust Live Paper Engine (hft_core::sim)
+   │  28 feats -> 1s MLP + 5s Ridge + Tox±     │  Simulates GTX orders, q0 queue fills, cancel-race & $ P&L
    ▼                                           ▼
 Offline Replay & Stress Suite (hft_cli)     Persistent Live State (.research-output/live/*_status.json & *_fills.jsonl)
    ├─ Separate Exchange Clock (ts_engine_ms) vs Client Clock (ts_feed_ms + L_feed)
    ├─ Inbound Order/Cancel Queues (L_order, L_cancel) with Cancel-Fill Race Exposure
    ├─ Post-Only (GTX) Cross Rejection & Strictly Pessimistic L1 Queue-Ahead Depletion
-   ├─ Fail-Closed Risk Guard & SHA-256 Hash-Chained Audit Journal
-   └─ Markout Attribution (Spread Capture, 500ms/2s/10s Adverse Selection, Fees)
+   ├─ Entry-Cost Unwind Profit Guard (avg_entry_price_e8) & Fee-Aware Half-Spread Floor
+   └─ Fail-Closed Risk Guard, SHA-256 Audit Journal & Markout Attribution
 ```
 
-## Core Strategy (`HawkesHybridStrategy`)
+## Core Strategy (`HawkesHybridStrategy` V4)
 
-1. **Cross-Asset Lead-Lag Fair Value (`*USDT` + Spot $\rightarrow$ Target):** Tracks a slow 30-second log-basis between the deeper price-discovery leader (`*USDT` perp + Spot) and the target contract to isolate sub-second fair-value dislocations.
-2. **$O(1)$ Bi-Directional Hawkes Toxicity Shield:** Recursive exponential Hawkes buy/sell trade-arrival kernels (`100 ms` and `1 s` decays) detect informed sweep bursts and trigger immediate emergency cancels on the exposed resting side.
-3. **Sub-50 µs In-Process ML Predictor:** Loads validated `Ridge`/`MLP`/`GBDT` + toxicity hazard weights into Rust (`~1.7–3.1 µs` p99 in-loop inference) and gates new entries strictly on unbiased model forecasts (`entry_alpha_bps`), never accumulated bias drift.
-4. **Inventory-Skewed Queue-Reactive Quoting & Instant Risk-Backoff:** Applies Avellaneda–Stoikov inventory skew, asymmetric adverse-selection widening, 1-tick inside improvement on wide spreads ($\ge 3$ ticks, or $\ge 2$ ticks when unwinding), Post-Only (`GTX`), and immediate zero-delay cancellation whenever an open quote becomes more aggressive than updated fair value.
+1. **Cross-Asset Multi-Horizon Alpha (`*USDT` + Spot → Target):** 28 causal features tracking slow 30s basis dislocations, basis velocity, `100ms`/`1s`/`10s` OFI & return lags, L1 queue imbalance, signed 5s volume flow, and short/slow realized volatility burst ratios, combining `1s` MLP + `5s` Ridge predictions (`meso_weight`).
+2. **Bi-Directional $O(1)$ Hawkes & ML Toxicity Shield:** Recursive Hawkes flow kernels plus separate downside (`toxic_down_model`) and upside (`toxic_up_model`) logistic hazard classifiers independently pull only the exposed Bid or Ask resting quote on informed flow spikes.
+3. **Entry-Cost Profit Guard & Stop-Alpha Reversal:** `ClientTracker` propagates exact filled `avg_entry_price_e8` and `pos_age_ms` so unwind quotes do not scratch at a loss (`unwind_min_edge_bps + 2 * maker_fee_bps`) unless inventory approaches limits, `max_hold_ms` expires, or unbiased alpha reverses past `-unwind_stop_alpha_bps`.
+4. **Queue-Reactive Asymmetric Quoting & Instant Risk-Backoff:** Applies L1 queue confirmation (`qi_confirm_min`), Avellaneda–Stoikov inventory skew, bidirectional adverse-selection cushions, Post-Only (`GTX`), and zero-delay cancel-on-backoff.
 
 ## Quickstart
 
@@ -55,19 +56,20 @@ make study
 # 3. Run 7-day Last-Week Bybit L2 ob200 + Binance aggTrades study (2026-11-22..28)
 make study-last-week
 
-# 4. Run 30s live WebSocket paper smoke check (no keys, $0, writes .research-output/live/)
+# 4. Run 30s live WebSocket paper smoke check (defaults to TARGET=ethusdc, no keys, $0)
 make live-shadow
 
-# 5. Run 24/7 continuous live paper trading on real Binance Futures streams ($0)
-make live-paper
+# 5. Run 24/7 continuous live paper trading on real Binance Futures + Spot streams ($0)
+make live-paper              # defaults to ETHUSDC V4
+make live-paper TARGET=solusdc  # or BTCUSDC / SOLUSDC
 ```
 
 ## Layout
 
-- `crates/hft_core/`: Fixed-point types, Binance & Bybit L2 `.htick` ingestors, $O(1)$ microstructure features, validated JSON ML inference, fail-closed risk guard, streaming discrete-event simulator (`SimEngine`), and strategies (`HawkesHybrid`, `NaiveMm`, `OfiTaker`).
+- `crates/hft_core/`: Fixed-point types, Binance & Bybit L2 `.htick` ingestors, 28-feature $O(1)$ microstructure engine, multi-head JSON ML inference, fail-closed risk guard, streaming discrete-event simulator (`SimEngine`), and strategies (`HawkesHybrid`, `NaiveMm`, `OfiTaker`).
 - `crates/hft_cli/`: Compiled CLI binary (`ingest`, `ingest-bybit`, `dump-dataset`, `replay`, `bench`, `live-paper`).
-- `python/isonade/`: Concurrent downloader, causal ML training/export, parallelized walk-forward evaluation & moving-block bootstrap suite, local Ollama auditor, and read-only WebSocket live paper bridge.
-- `configs/`: Study definitions (`*_usdc_study.json`) and calibrated strategy presets (`*_hawkes_ml.strategy.json`).
-- `models/`: Pre-trained causal `MLP` + toxicity `model.json` weights for turnkey live paper execution.
-- `proofs/`: Sealed out-of-sample reports, equity & latency-decay PNG charts, metric JSONs, and sample live telemetry.
+- `python/isonade/`: Concurrent downloader, multi-horizon ML training/export, parallelized walk-forward evaluation & moving-block bootstrap suite, local Ollama auditor, and read-only WebSocket live paper bridge.
+- `configs/`: Study definitions (`*_usdc_study.json`) and V4 validation-selected strategy presets (`*_hawkes_ml.strategy.json`).
+- `models/`: Pre-trained 28-feature `MLP` + `5s` meso `Ridge` + bidirectional toxicity `model.json` weights for turnkey live paper execution.
+- `proofs/`: Sealed out-of-sample V4 reports, equity & latency-decay PNG charts, metric JSONs, and sample live telemetry.
 - `tests/python/`: End-to-end Python/Rust integration, causality, and live-paper IPC tests.

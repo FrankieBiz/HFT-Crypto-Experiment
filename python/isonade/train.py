@@ -1,4 +1,4 @@
-"""Causal ML training and Rust JSON model export (Ridge, MLP, and Gradient Boosted Trees)."""
+"""Causal ML training and Rust JSON model export (multi-horizon Ridge/MLP/GBDT + bidirectional toxicity)."""
 
 from __future__ import annotations
 
@@ -32,15 +32,25 @@ FEATURE_NAMES = [
     "target_spread_bps",
     "spot_dislocation_bps",
     "ewma_vol_bps",
+    "leader_ofi_10s",
+    "target_ofi_10s",
+    "leader_ret_10s_bps",
+    "target_ret_5s_bps",
+    "hawkes_imb_10s",
+    "basis_vel_bps",
+    "target_trade_flow_5s",
+    "vol_burst_ratio",
 ]
 
-TARGET_INDEX = {
-    "ret_250ms_bps": 20,
-    "ret_1s_bps": 21,
-    "ret_2s_bps": 22,
-    "ret_5s_bps": 23,
-    "max_abs_move_1s_bps": 24,
-    "ts_ms": 25,
+TARGET_OFFSET = {
+    "ret_250ms_bps": 0,
+    "ret_1s_bps": 1,
+    "ret_2s_bps": 2,
+    "ret_5s_bps": 3,
+    "ret_15s_bps": 4,
+    "max_abs_move_1s_bps": 5,
+    "min_down_2s_bps": 6,
+    "max_up_2s_bps": 7,
 }
 
 
@@ -48,10 +58,11 @@ def load_causal_binary(bin_path: Path, meta_path: Path) -> tuple[np.ndarray, np.
     meta = json.loads(meta_path.read_text())
     rows = int(meta["rows"])
     cols = int(meta["cols"])
+    num_feat = int(meta.get("num_features", len(FEATURE_NAMES)))
     arr = np.fromfile(bin_path, dtype="<f8").reshape((rows, cols))
-    X = arr[:, :20]
-    y_targets = arr[:, 20:25]
-    ts = arr[:, 25]
+    X = arr[:, :num_feat]
+    y_targets = arr[:, num_feat : cols - 1]
+    ts = arr[:, cols - 1]
     return X, y_targets, ts
 
 
@@ -129,58 +140,24 @@ class TrainResult:
     val_r2: dict[str, float]
     toxic_val_auc_proxy: float
     model_path: Path
+    meso_val_ic: float = 0.0
 
 
-def train_and_select_model(
-    symbol: str,
-    train_datasets: list[tuple[Path, Path]],
-    val_datasets: list[tuple[Path, Path]],
-    out_model_path: Path,
-    target_col: str = "ret_1s_bps",
-    horizon_ms: int = 1000,
-    toxic_jump_bps: float = 1.5,
-    seed: int = 20261129,
-) -> TrainResult:
-    X_tr_list, y_tr_list, tox_tr_list = [], [], []
-    for b_p, m_p in train_datasets:
-        X, yt, _ = load_causal_binary(b_p, m_p)
-        X_tr_list.append(X)
-        t_idx = TARGET_INDEX[target_col] - 20
-        y_tr_list.append(yt[:, t_idx])
-        tox_tr_list.append((yt[:, 4] >= toxic_jump_bps).astype(np.int32))
-
-    X_val_list, y_val_list, tox_val_list = [], [], []
-    for b_p, m_p in val_datasets:
-        X, yt, _ = load_causal_binary(b_p, m_p)
-        X_val_list.append(X)
-        t_idx = TARGET_INDEX[target_col] - 20
-        y_val_list.append(yt[:, t_idx])
-        tox_val_list.append((yt[:, 4] >= toxic_jump_bps).astype(np.int32))
-
-    X_train = np.vstack(X_tr_list)
-    y_train = np.concatenate(y_tr_list)
-    tox_train = np.concatenate(tox_tr_list)
-
-    X_val = np.vstack(X_val_list)
-    y_val = np.concatenate(y_val_list)
-    tox_val = np.concatenate(tox_val_list)
-
-    # Winsorize extreme target spikes at +-15 bps on TRAIN ONLY so outliers don't skew regression
-    y_train_fit = np.clip(y_train, -15.0, 15.0)
-
-    mean, std = standardize_fit(X_train)
-    X_tr_s = standardize_apply(X_train, mean, std)
-    X_val_s = standardize_apply(X_val, mean, std)
-
-    # Candidate 1: Ridge
+def _fit_best_regressor(
+    X_tr_s: np.ndarray,
+    y_train_fit: np.ndarray,
+    X_val_s: np.ndarray,
+    y_val: np.ndarray,
+    seed: int,
+    include_gbdt: bool = True,
+) -> tuple[str, dict, dict[str, float], dict[str, float]]:
     ridge = Ridge(alpha=500.0, random_state=seed)
     ridge.fit(X_tr_s, y_train_fit)
 
-    # Candidate 2: Compact 2-layer MLP (20 -> 32 -> 16 -> 1) -> <3µs in Rust
     mlp = MLPRegressor(
-        hidden_layer_sizes=(32, 16),
+        hidden_layer_sizes=(48, 24),
         activation="tanh",
-        alpha=1e-2,
+        alpha=2e-2,
         max_iter=120,
         n_iter_no_change=6,
         early_stopping=True,
@@ -188,21 +165,6 @@ def train_and_select_model(
         random_state=seed,
     )
     mlp.fit(X_tr_s, y_train_fit)
-
-    # Candidate 3: Shallow Gradient Boosted Trees (40 depth-3 trees -> ~4µs in Rust)
-    gbr = GradientBoostingRegressor(
-        n_estimators=40,
-        max_depth=3,
-        learning_rate=0.06,
-        subsample=0.8,
-        random_state=seed,
-    )
-    # Subsample deterministically if training set > 250k rows for crisp fitting speed
-    if len(X_tr_s) > 250_000:
-        step = max(1, len(X_tr_s) // 250_000)
-        gbr.fit(X_tr_s[::step], y_train_fit[::step])
-    else:
-        gbr.fit(X_tr_s, y_train_fit)
 
     candidates = {
         "ridge": (
@@ -214,8 +176,22 @@ def train_and_select_model(
             },
         ),
         "mlp": (mlp.predict(X_val_s), export_mlp_to_dict(mlp)),
-        "gbdt": (gbr.predict(X_val_s), export_gbr_to_dict(gbr)),
     }
+
+    if include_gbdt:
+        gbr = GradientBoostingRegressor(
+            n_estimators=45,
+            max_depth=3,
+            learning_rate=0.06,
+            subsample=0.8,
+            random_state=seed,
+        )
+        if len(X_tr_s) > 250_000:
+            step = max(1, len(X_tr_s) // 250_000)
+            gbr.fit(X_tr_s[::step], y_train_fit[::step])
+        else:
+            gbr.fit(X_tr_s, y_train_fit)
+        candidates["gbdt"] = (gbr.predict(X_val_s), export_gbr_to_dict(gbr))
 
     val_ic: dict[str, float] = {}
     val_r2: dict[str, float] = {}
@@ -227,26 +203,105 @@ def train_and_select_model(
         val_r2[name] = r2
 
     best_kind = max(candidates.keys(), key=lambda k: (val_r2[k], val_ic[k]))
-    fair_dict = candidates[best_kind][1]
+    return best_kind, candidates[best_kind][1], val_ic, val_r2
 
-    # Toxicity hazard classifier: predicts P(large >=1.5bps adverse jump within 1s)
-    tox_model_dict = None
-    tox_auc_proxy = 0.5
-    if len(np.unique(tox_train)) == 2 and len(np.unique(tox_val)) == 2:
-        clf = LogisticRegression(C=0.2, max_iter=300, random_state=seed)
-        clf.fit(X_tr_s, tox_train)
-        p_val = clf.predict_proba(X_val_s)[:, 1]
-        pos_mean = float(np.mean(p_val[tox_val == 1]))
-        neg_mean = float(np.mean(p_val[tox_val == 0]))
-        tox_auc_proxy = 0.5 + 0.5 * (pos_mean - neg_mean)
-        tox_model_dict = {
-            "kind": "linear",
-            "intercept": float(clf.intercept_[0]),
-            "weights": clf.coef_[0].astype(float).tolist(),
-        }
+
+def _fit_toxic_classifier(
+    X_tr_s: np.ndarray,
+    y_tr_bin: np.ndarray,
+    X_val_s: np.ndarray,
+    y_val_bin: np.ndarray,
+    seed: int,
+) -> tuple[dict | None, float]:
+    if len(np.unique(y_tr_bin)) < 2 or len(np.unique(y_val_bin)) < 2:
+        return None, 0.5
+    clf = LogisticRegression(C=0.2, max_iter=300, random_state=seed)
+    clf.fit(X_tr_s, y_tr_bin)
+    p_val = clf.predict_proba(X_val_s)[:, 1]
+    pos_mean = float(np.mean(p_val[y_val_bin == 1]))
+    neg_mean = float(np.mean(p_val[y_val_bin == 0]))
+    auc_proxy = 0.5 + 0.5 * (pos_mean - neg_mean)
+    spec = {
+        "kind": "linear",
+        "intercept": float(clf.intercept_[0]),
+        "weights": clf.coef_[0].astype(float).tolist(),
+    }
+    return spec, auc_proxy
+
+
+def train_and_select_model(
+    symbol: str,
+    train_datasets: list[tuple[Path, Path]],
+    val_datasets: list[tuple[Path, Path]],
+    out_model_path: Path,
+    target_col: str = "ret_1s_bps",
+    meso_col: str = "ret_5s_bps",
+    horizon_ms: int = 1000,
+    toxic_jump_bps: float = 1.5,
+    seed: int = 20261129,
+) -> TrainResult:
+    X_tr_list, yt_tr_list = [], []
+    for b_p, m_p in train_datasets:
+        X, yt, _ = load_causal_binary(b_p, m_p)
+        X_tr_list.append(X)
+        yt_tr_list.append(yt)
+
+    X_val_list, yt_val_list = [], []
+    for b_p, m_p in val_datasets:
+        X, yt, _ = load_causal_binary(b_p, m_p)
+        X_val_list.append(X)
+        yt_val_list.append(yt)
+
+    X_train = np.vstack(X_tr_list)
+    yt_train = np.vstack(yt_tr_list)
+    X_val = np.vstack(X_val_list)
+    yt_val = np.vstack(yt_val_list)
+
+    t_idx = TARGET_OFFSET[target_col]
+    m_idx = TARGET_OFFSET[meso_col]
+
+    y_train_fit = np.clip(yt_train[:, t_idx], -15.0, 15.0)
+    y_val = yt_val[:, t_idx]
+
+    y_meso_fit = np.clip(yt_train[:, m_idx], -35.0, 35.0)
+    y_meso_val = yt_val[:, m_idx]
+
+    mean, std = standardize_fit(X_train)
+    X_tr_s = standardize_apply(X_train, mean, std)
+    X_val_s = standardize_apply(X_val, mean, std)
+
+    best_kind, fair_dict, val_ic, val_r2 = _fit_best_regressor(
+        X_tr_s, y_train_fit, X_val_s, y_val, seed=seed, include_gbdt=True
+    )
+    meso_kind, meso_dict, meso_ic, meso_r2 = _fit_best_regressor(
+        X_tr_s, y_meso_fit, X_val_s, y_meso_val, seed=seed + 1, include_gbdt=False
+    )
+
+    # Bidirectional toxicity hazard heads + overall magnitude hazard
+    tox_model_dict, tox_auc_proxy = _fit_toxic_classifier(
+        X_tr_s,
+        (yt_train[:, 5] >= toxic_jump_bps).astype(np.int32),
+        X_val_s,
+        (yt_val[:, 5] >= toxic_jump_bps).astype(np.int32),
+        seed=seed,
+    )
+    tox_down_dict, tox_down_sep = _fit_toxic_classifier(
+        X_tr_s,
+        (yt_train[:, 6] <= -toxic_jump_bps).astype(np.int32),
+        X_val_s,
+        (yt_val[:, 6] <= -toxic_jump_bps).astype(np.int32),
+        seed=seed + 2,
+    )
+    tox_up_dict, tox_up_sep = _fit_toxic_classifier(
+        X_tr_s,
+        (yt_train[:, 7] >= toxic_jump_bps).astype(np.int32),
+        X_val_s,
+        (yt_val[:, 7] >= toxic_jump_bps).astype(np.int32),
+        seed=seed + 3,
+    )
 
     bundle = {
-        "version": "1.0",
+        "version": "2.0",
         "symbol": symbol,
         "train_window": f"{len(train_datasets)}d_causal",
         "feature_names": FEATURE_NAMES,
@@ -254,12 +309,20 @@ def train_and_select_model(
         "scaler_std": std.astype(float).tolist(),
         "fair_model": fair_dict,
         "toxic_model": tox_model_dict,
+        "meso_model": meso_dict,
+        "toxic_down_model": tox_down_dict,
+        "toxic_up_model": tox_up_dict,
         "horizon_ms": int(horizon_ms),
         "validation_metrics": {
             "selected": best_kind,
             "val_ic": val_ic,
             "val_r2": val_r2,
+            "meso_selected": meso_kind,
+            "meso_val_ic": meso_ic[meso_kind],
+            "meso_val_r2": meso_r2[meso_kind],
             "toxic_separation": tox_auc_proxy,
+            "toxic_down_separation": tox_down_sep,
+            "toxic_up_separation": tox_up_sep,
         },
     }
     out_model_path.parent.mkdir(parents=True, exist_ok=True)
@@ -271,4 +334,5 @@ def train_and_select_model(
         val_r2=val_r2,
         toxic_val_auc_proxy=tox_auc_proxy,
         model_path=out_model_path,
+        meso_val_ic=meso_ic[meso_kind],
     )
