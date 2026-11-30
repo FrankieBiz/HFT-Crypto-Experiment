@@ -1,8 +1,20 @@
-# Isonade — Institutional Microstructure & High-Frequency Trading Engine
+# Isonade — Microsecond Cross-Market HFT Engine & Strategy Proofs
 
-**Isonade** is a compiled **Rust + Python** cross-market microstructure research, discrete-event replay, and high-frequency shadow-execution engine for **24/7 crypto perpetuals** (`USDC`-margined 0.00% Maker VIP0 pairs on Binance Futures led by `*USDT` perpetuals & Spot `aggTrades`, plus Bybit L2 `ob200` linear perpetuals led by Binance `aggTrades`).
+**Isonade** is a compiled **Rust + Python** cross-market microstructure research, discrete-event simulation, and 24/7 shadow-paper engine for **crypto perpetuals** (`USDC`-margined Binance Futures pairs led by `*USDT` perpetuals & Spot `aggTrades`, plus Bybit `ob200` linear perpetuals led by Binance `aggTrades`).
 
-> **24/7 Market & Execution Boundary:** Crypto perpetuals trade continuously (no 9:30 AM market open). Default workflows run offline on SHA-256 verified historical archives (`data.binance.vision`, `quote-saver.bycsi.com`, `public.bybit.com`) or as a **$0 read-only public WebSocket shadow-paper trader** (`make live-shadow` / `make live-paper`), streaming live Binance Futures quotes/trades into compiled Rust `hft_cli live-paper` to simulate orders, fills, inventory, and `$` P&L locally. No exchange API credentials or live order-submission paths are enabled.
+> **Execution Boundary:** Crypto perpetuals trade 24/7/365. All workflows run either offline on verified historical market archives or in **`$0` read-only live WebSocket paper mode** (`make live-paper`), streaming live `fstream.binance.com` + `data-stream.binance.vision` feeds into Rust `hft_cli live-paper`. No exchange credentials or live order-submission paths are enabled.
+
+## Verified Proof Summary
+
+See **[proofs/README.md](proofs/README.md)** for full sealed out-of-sample ablations, charts, JSON logs, and compute benchmarks:
+
+- **Engine Speed:** `556k–740k` ticks/sec discrete-event replay; **`1.7–3.1 µs` p99** in-loop strategy + MLP inference on Core Ultra 9 386H.
+- **BTCUSDC (`2024-03-28..30` 72h Sealed OOS, `0/4 bps`, `q0`):** `+$10.82` (`0ms` RTT), `+$10.55` (`2ms` RTT), **`+$6.58`** (`10ms` RTT, Sharpe `+14.02`, DSR `0.505`) vs naive market maker `-$1,405.27` and OFI taker `-$1,515.80`.
+- **SOLUSDC (`2024-03-28..30` 72h Sealed OOS, `0/4 bps`, `q0`):** **`+$44.69`** (`2ms` RTT, Sharpe `+38.48`), `+$26.36` (`0ms` RTT), decaying to `-$9.63` at `10ms` RTT and `-$104.83` at `100ms` RTT vs naive MM `-$1,481.46`.
+- **ETHUSDC & Bybit `ob200` (`2026-11-22..28`):** Negative net P&L under strict `q0` queue & VIP0 fee assumptions (`ETHUSDC` `-$109.56` vs naive MM `-$1,667.03`; Bybit `SOLUSDT` `-$40.28` vs `-$1,504.05`), isolating the exact low-latency (`<= 10ms` RTT) and zero-maker regime boundary.
+
+![SOLUSDC Sealed OOS](proofs/charts/solusdc_oos_charts.png)
+![BTCUSDC Sealed OOS](proofs/charts/btcusdc_oos_charts.png)
 
 ## System Architecture
 
@@ -56,4 +68,6 @@ make live-paper
 - `crates/hft_cli/`: Compiled CLI binary (`ingest`, `ingest-bybit`, `dump-dataset`, `replay`, `bench`, `live-paper`).
 - `python/isonade/`: Concurrent downloader, causal ML training/export, parallelized walk-forward evaluation & moving-block bootstrap suite, local Ollama auditor, and read-only WebSocket live paper bridge.
 - `configs/`: Study definitions (`*_usdc_study.json`) and calibrated strategy presets (`*_hawkes_ml.strategy.json`).
+- `models/`: Pre-trained causal `MLP` + toxicity `model.json` weights for turnkey live paper execution.
+- `proofs/`: Sealed out-of-sample reports, equity & latency-decay PNG charts, metric JSONs, and sample live telemetry.
 - `tests/python/`: End-to-end Python/Rust integration, causality, and live-paper IPC tests.

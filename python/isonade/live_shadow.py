@@ -524,9 +524,11 @@ async def run_live_shadow_async(
         if default_strat.exists():
             strategy_path = default_strat
     if model_path is None:
-        default_model = Path(".research-output/models") / target_symbol / "model.json"
-        if default_model.exists():
-            model_path = default_model
+        for base in (Path(".research-output/models"), Path("models")):
+            cand = base / target_symbol / "model.json"
+            if cand.exists():
+                model_path = cand
+                break
 
     model_bundle = json.loads(model_path.read_text()) if model_path and model_path.exists() else None
     state = LiveShadowState(model_bundle=model_bundle)
